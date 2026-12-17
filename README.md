@@ -13,7 +13,8 @@ Copyright (c) 2026 OnGames. Released under the MIT License.
 ## What TINE does
 
 - `tine new <name>` creates a ready-to-edit project: `index.html`,
-  `style.css`, `script.js`, asset folders, a `tine.json` configuration file
+  `style.css`, `script.js`, `story.js`, the TINE VN Runtime in
+  `tine/tine-vn.js`, asset folders, a `tine.json` configuration file
   and a Tauri application skeleton in `src-tauri/`.
 - `tine run` stages the web files and starts the project in Tauri's desktop
   development mode.
@@ -23,9 +24,13 @@ Copyright (c) 2026 OnGames. Released under the MIT License.
 - `tine doctor` checks that Rust, cargo-tauri and the native WebView
   development libraries are present, and validates the current project.
 
-The generated template is intentionally plain. There is no sample game and
-no prescribed dialogue system: menus, characters, transitions and mechanics
-are yours to implement in standard web technologies.
+Every generated project ships the TINE VN Runtime, a dependency-free
+JavaScript library that plays the narrative you write in `story.js`:
+dialogue with a typing effect, choices, characters and backgrounds,
+music and sound effects, variables and conditions, and save slots. The
+interface it renders is ordinary HTML/CSS that you restyle freely (see
+[TINE VN Runtime](#tine-vn-runtime)). Anything beyond that — menus,
+mechanics, effects — stays yours to build in standard web technologies.
 
 ## Supported platforms
 
@@ -54,8 +59,9 @@ tine (this repository)
 │   ├── template/generator.rs  Writes a project from the embedded template
 │   ├── builder/desktop.rs  Stages web assets, drives `cargo tauri`
 │   └── error.rs            Exit-status propagation
-├── templates/default/      The project template `tine new` writes out
-└── tests/                  CLI, creation, configuration and staging tests
+├── templates/default/      Project template, incl. tine/tine-vn.js (VN Runtime)
+├── examples/test-novel/    Playable example Visual Novel using the runtime
+└── tests/                  CLI, creation, configuration, staging and runtime tests
 ```
 
 `run` and `build` work in two steps. First TINE copies the web project
@@ -157,6 +163,9 @@ MyNovel/
 ├── index.html
 ├── style.css
 ├── script.js
+├── story.js
+├── tine/
+│   └── tine-vn.js
 ├── tine.json
 ├── README.md
 ├── .gitignore
@@ -177,11 +186,12 @@ MyNovel/
         └── main.rs
 ```
 
-Edit the three web files directly. Put artwork in `assets/images/`,
-backgrounds in `assets/backgrounds/`, music in `assets/music/`, sound
-effects in `assets/sounds/` and fonts in `assets/fonts/`, and reference
-them with relative paths (`assets/images/title.png`). Additional
-root-level web files are staged as well.
+Write the story in `story.js` and edit the web files directly. Put artwork
+in `assets/images/`, backgrounds in `assets/backgrounds/`, music in
+`assets/music/`, sound effects in `assets/sounds/` and fonts in
+`assets/fonts/`, and reference them with relative paths
+(`assets/images/title.png`). Additional root-level web files are staged
+as well.
 
 ## Running a project
 
@@ -211,6 +221,118 @@ TINE validates `tine.json`, stages the web assets, runs
   targets configured in `src-tauri/tauri.conf.json`, plus the `.exe`.
 
 Build failures are reported with the exit code of the underlying build.
+
+On newer Linux libraries the AppImage step can fail inside `linuxdeploy`
+because its bundled `strip` is older than the system libraries. Running
+`NO_STRIP=1 tine build` skips that strip step and completes the AppImage.
+
+## TINE VN Runtime
+
+Generated projects include `tine/tine-vn.js`, a dependency-free JavaScript
+runtime that plays the narrative defined in `story.js`. There is no
+custom script language and no build step: `index.html` loads the runtime,
+then `story.js`, then `script.js`, which starts playback:
+
+```javascript
+TINE.start(window.novelStory, {
+  textSpeed: 30,
+});
+```
+
+### Story format
+
+`story.js` assigns an object with a `start` node id and a `nodes` map:
+
+```javascript
+window.novelStory = {
+  start: "intro",
+  nodes: {
+    intro: {
+      type: "dialogue",
+      character: "Sayori",
+      text: "Oi! Como você está?",
+      background: "assets/backgrounds/classroom.png",
+      characters: [
+        { id: "sayori", position: "center",
+          sprite: "assets/characters/sayori-happy.png", expression: "happy" },
+      ],
+      music: { src: "assets/music/calm.mp3", volume: 0.5, loop: true },
+      set: { met_sayori: true },
+      next: "choice",
+    },
+    choice: {
+      type: "choice",
+      options: [
+        { text: "Estou bem!", next: "happy", set: { mood: "happy" } },
+        { text: "Não muito...", next: "sad", if: "met_sayori", set: { mood: "sad" } },
+      ],
+    },
+    happy: { type: "dialogue", character: "Sayori", text: "Que bom!", next: "end" },
+    sad: { type: "dialogue", character: "Sayori", text: "Aconteceu alguma coisa?", next: "end" },
+    end: { type: "end", text: "Fim." },
+  },
+};
+```
+
+Node types:
+
+- `dialogue` — `character`, `text`, `next`. Clicking the dialogue box (or
+  calling `TINE.next()`) reveals the full line while it is typing, then
+  advances. `textSpeed` is milliseconds per character; `0` shows the
+  whole line at once.
+- `choice` — `options` (each with `text`, `next`, and optional `set`,
+  `if`, `background`, `characters`, `music`, `sfx`). Options whose `if`
+  condition is false are not shown.
+- `if` — `condition`, `then`, `else`; jumps immediately.
+- `set` / `jump` — apply `set` variables and jump to `next` immediately.
+- `end` — stops the story and shows the ending element.
+
+Fields available on any node: `background` (image path, empty clears),
+`characters` (array of `{id, position, sprite, expression}`, positions
+`left`, `center`, `right`), `music` (path string, `{src, volume, loop}`,
+or `null` to stop; loop defaults to true), `sfx` (path string or
+`{src, volume}`), `set` (variables to assign when the node is entered),
+and `if` (condition; dialogue/`set`/`jump` nodes are skipped to `next`
+when false).
+
+Conditions are parsed by the runtime, never evaluated as code. Syntax:
+identifiers, numbers, `'quoted'` or `"quoted"` strings, `true`, `false`,
+`null`, comparisons (`==`, `!=`, `>=`, `<=`, `>`, `<`), `&&`, `||`, `!`
+and parentheses — for example `"affection >= 2 && met_sayori"`.
+
+### API
+
+```javascript
+TINE.start(story, options);   // begins (or restarts) playback
+TINE.next();                  // completes the line, then advances dialogue
+TINE.restart();               // resets variables and stage, back to start
+TINE.getVariable(name);
+TINE.setVariable(name, value);
+TINE.save(slot);              // node + variables + stage, per slot
+TINE.load(slot);              // false when the slot is empty
+TINE.hasSave(slot);
+TINE.deleteSave(slot);
+TINE.current();               // current node id
+TINE.setMusicVolume(v);       // 0..1
+TINE.setSfxVolume(v);         // 0..1
+TINE.stopMusic();
+```
+
+Options: `textSpeed` (default 30), `musicVolume` (0.6), `sfxVolume`
+(0.8), `transitionMs` (background fade class duration, 400), `endText`
+(fallback ending line), `audioFactory` and `storage` (embedding hooks),
+and `selectors` — CSS selectors for `stage`, `background`, `characters`,
+`dialogueBox`, `speaker`, `text`, `choices` and `ending` elements. The
+defaults match the template's ids (`#tine-stage`, `#tine-text`, …
+); point them at your own markup to restyle freely. Saves use
+`localStorage` under the `tine-vn-save:<slot>` key and fall back to
+memory when storage is unavailable.
+
+A complete playable example lives in
+[`examples/test-novel/`](examples/test-novel/): two characters with
+expressions, two backgrounds, choices gated by a variable, two endings,
+and save/load buttons. `node --test tests/js/tine-vn.test.js` exercises
+the runtime itself, including that example.
 
 ## Configuration reference
 
@@ -296,17 +418,25 @@ the project path explicitly (`tine run path/to/project`).
 `index.html` exists at the project root and that asset paths are relative
 (`assets/images/...`, not `/assets/...` or `../assets/...`).
 
+**AppImage bundling fails with `failed to run linuxdeploy`** — on systems
+with very recent system libraries, the `strip` bundled inside the Tauri
+`linuxdeploy` AppImage can fail on new ELF sections. `tine build` still
+produces the plain binary, `.deb` and RPM; run `NO_STRIP=1 tine build`
+to also complete the AppImage.
+
 ## Development
 
 ```bash
 cargo test          # unit + integration tests
 cargo clippy --all-targets
 cargo fmt --check
+node --test tests/js/tine-vn.test.js   # TINE VN Runtime narrative tests
 ```
 
 Tests cover CLI help/version, project creation (including overwrite
-protection and name validation), configuration validation, and the asset
-staging step used by `run` and `build`. A full end-to-end Tauri build is
+protection and name validation), configuration validation, the asset
+staging step used by `run` and `build`, and the VN Runtime (dialogue,
+choices, conditions, staging, saves, and the bundled example). A full end-to-end Tauri build is
 available as an explicitly invoked test:
 
 ```bash

@@ -1,6 +1,6 @@
 [package]
 name = "tine"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Lightweight Rust-based project generator and desktop exporter for HTML, CSS and JavaScript Visual Novels"
 license = "MIT"

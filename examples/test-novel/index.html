@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test Novel — exemplo TINE</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="tine-stage" class="tine-stage">
+      <div id="tine-background" class="tine-background"></div>
+      <div id="tine-characters" class="tine-characters"></div>
+    </div>
+
+    <div id="tine-toolbar" class="tine-toolbar">
+      <button id="save-btn" type="button">Salvar</button>
+      <button id="load-btn" type="button">Carregar</button>
+      <button id="restart-btn" type="button">Reiniciar</button>
+      <span id="save-status" role="status"></span>
+    </div>
+
+    <div id="tine-choices" class="tine-choices"></div>
+
+    <div id="tine-dialogue" class="tine-dialogue">
+      <div id="tine-speaker" class="tine-speaker"></div>
+      <div id="tine-text" class="tine-text"></div>
+      <div class="tine-next-indicator">▼</div>
+    </div>
+
+    <div id="tine-ending" class="tine-ending" style="display: none">
+      <p>Fim.</p>
+    </div>
+
+    <script src="tine/tine-vn.js"></script>
+    <script src="story.js"></script>
+    <script src="script.js"></script>
+  </body>
+</html>

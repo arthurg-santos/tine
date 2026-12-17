@@ -26,6 +26,8 @@ fn new_creates_complete_project() {
         "index.html",
         "style.css",
         "script.js",
+        "story.js",
+        "tine/tine-vn.js",
         "tine.json",
         "README.md",
         ".gitignore",
@@ -52,6 +54,36 @@ fn new_creates_complete_project() {
     assert!(html.contains("style.css"), "index.html must load style.css");
     assert!(html.contains("script.js"), "index.html must load script.js");
     assert!(html.contains("<title>MyNovel</title>"));
+    // Runtime contract: library first, story second, bootstrap last.
+    let runtime_at = html
+        .find("tine/tine-vn.js")
+        .expect("index.html must load the runtime");
+    let story_at = html
+        .find("story.js")
+        .expect("index.html must load story.js");
+    let script_at = html
+        .find("script.js")
+        .expect("index.html must load script.js");
+    assert!(
+        runtime_at < story_at && story_at < script_at,
+        "script load order is wrong:\n{html}"
+    );
+
+    let script = std::fs::read_to_string(root.join("script.js")).unwrap();
+    assert!(
+        script.contains("TINE.start(window.novelStory"),
+        "script.js must start the runtime:\n{script}"
+    );
+    let story = std::fs::read_to_string(root.join("story.js")).unwrap();
+    assert!(
+        story.contains("window.novelStory"),
+        "story.js must define window.novelStory"
+    );
+    let runtime = std::fs::read_to_string(root.join("tine/tine-vn.js")).unwrap();
+    assert!(
+        runtime.contains("TINE.start"),
+        "runtime must expose the TINE API"
+    );
 
     // No unsubstituted placeholders may leak into the generated project.
     for file in [

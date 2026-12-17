@@ -8,6 +8,8 @@ use crate::project::validation::{identifier_for_slug, slugify, validate_project_
 const INDEX_HTML: &str = include_str!("../../templates/default/index.html");
 const STYLE_CSS: &str = include_str!("../../templates/default/style.css");
 const SCRIPT_JS: &str = include_str!("../../templates/default/script.js");
+const STORY_JS: &str = include_str!("../../templates/default/story.js");
+const TINE_VN_JS: &str = include_str!("../../templates/default/tine/tine-vn.js");
 const README_MD: &str = include_str!("../../templates/default/README.md");
 const GITIGNORE: &str = include_str!("../../templates/default/.gitignore");
 const TAURI_CARGO_TOML: &str = include_str!("../../templates/default/src-tauri/Cargo.toml");
@@ -95,6 +97,8 @@ pub fn generate_project(name: &str, dest: &Path) -> Result<ProjectConfig> {
         &dest.join("script.js"),
         substitute(SCRIPT_JS, &config, &slug),
     )?;
+    write_file(&dest.join("story.js"), STORY_JS)?;
+    write_file(&dest.join("tine").join("tine-vn.js"), TINE_VN_JS)?;
     write_file(
         &dest.join("README.md"),
         substitute(README_MD, &config, &slug),

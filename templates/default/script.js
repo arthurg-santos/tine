@@ -1,5 +1,19 @@
 "use strict";
 
-// __PROJECT_NAME__ — your Visual Novel starts here.
-// Write your dialogue system, menus and mechanics in plain JavaScript.
-console.log("__PROJECT_NAME__ loaded. Edit script.js to build your Visual Novel.");
+// __PROJECT_NAME__ — entry point. The story lives in story.js (window.novelStory)
+// and is played by the TINE VN Runtime (tine/tine-vn.js).
+// Edit the selectors/options here to match your HTML, and style.css for the look.
+
+TINE.start(window.novelStory, {
+  textSpeed: 30,
+  selectors: {
+    stage: "#tine-stage",
+    background: "#tine-background",
+    characters: "#tine-characters",
+    dialogueBox: "#tine-dialogue",
+    speaker: "#tine-speaker",
+    text: "#tine-text",
+    choices: "#tine-choices",
+    ending: "#tine-ending",
+  },
+});

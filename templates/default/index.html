@@ -7,14 +7,26 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <main id="app">
-      <h1>__PROJECT_NAME__</h1>
-      <p>
-        This is a clean starting point. Edit <code>index.html</code>,
-        <code>style.css</code> and <code>script.js</code>, put your artwork
-        and audio in <code>assets/</code>, then run <code>tine run</code>.
-      </p>
-    </main>
+    <div id="tine-stage" class="tine-stage">
+      <div id="tine-background" class="tine-background"></div>
+      <div id="tine-characters" class="tine-characters"></div>
+    </div>
+
+    <div id="tine-choices" class="tine-choices"></div>
+
+    <div id="tine-dialogue" class="tine-dialogue">
+      <div id="tine-speaker" class="tine-speaker"></div>
+      <div id="tine-text" class="tine-text"></div>
+      <div class="tine-next-indicator">▼</div>
+    </div>
+
+    <div id="tine-ending" class="tine-ending" style="display: none">
+      <p>Fim.</p>
+    </div>
+
+    <!-- Order matters: runtime first, then the story, then the bootstrap. -->
+    <script src="tine/tine-vn.js"></script>
+    <script src="story.js"></script>
     <script src="script.js"></script>
   </body>
 </html>
