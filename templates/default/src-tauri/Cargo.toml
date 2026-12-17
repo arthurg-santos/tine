@@ -1,0 +1,21 @@
+[package]
+name = "__SLUG__"
+version = "__VERSION__"
+description = "__PROJECT_NAME__ — a Visual Novel built with TINE"
+authors = ["OnGames"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

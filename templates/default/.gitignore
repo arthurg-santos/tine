@@ -1,0 +1,6 @@
+# TINE generated project
+/dist/
+/src-tauri/target/
+target/
+*.log
+.DS_Store
