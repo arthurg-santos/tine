@@ -44,6 +44,7 @@ fn present_check(label: &str, value: Option<String>, missing_hint: &str) -> Chec
     }
 }
 
+#[cfg(target_os = "linux")]
 fn pkg_config_version(package: &str) -> Option<String> {
     version_of("pkg-config", &["--modversion", package])
 }

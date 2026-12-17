@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build Windows binary
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable, MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build TINE for Windows x64
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Prepare release asset
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist -Force | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/tine.exe" "dist/tine.exe"
+
+      - name: Publish Windows binary to the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/tine.exe
+          generate_release_notes: true
