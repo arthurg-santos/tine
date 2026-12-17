@@ -12,6 +12,8 @@
       <div id="tine-characters" class="tine-characters"></div>
     </div>
 
+    <div id="tine-cg" class="tine-cg" style="display: none"></div>
+
     <div id="tine-choices" class="tine-choices"></div>
 
     <div id="tine-dialogue" class="tine-dialogue">
@@ -24,8 +26,9 @@
       <p>Fim.</p>
     </div>
 
-    <!-- Order matters: runtime first, then the story, then the bootstrap. -->
+    <!-- Order matters: runtime, definitions, story, then the bootstrap. -->
     <script src="tine/tine-vn.js"></script>
+    <script src="definitions.js"></script>
     <script src="story.js"></script>
     <script src="script.js"></script>
   </body>

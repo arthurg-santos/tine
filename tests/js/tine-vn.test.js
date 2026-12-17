@@ -51,7 +51,7 @@ class StubElement {
 
 const DEFAULT_IDS = [
   "#tine-stage", "#tine-background", "#tine-characters", "#tine-dialogue",
-  "#tine-speaker", "#tine-text", "#tine-choices", "#tine-ending",
+  "#tine-speaker", "#tine-text", "#tine-choices", "#tine-ending", "#tine-cg",
 ];
 
 function installDom(ids) {
@@ -343,13 +343,17 @@ test("invalid stories fail with clear errors", () => {
 test("examples/test-novel plays through to both endings", () => {
   const root = path.join(__dirname, "../../examples/test-novel");
   const storySrc = fs.readFileSync(path.join(root, "story.js"), "utf8");
+  const defsSrc = fs.readFileSync(path.join(root, "definitions.js"), "utf8");
   const win = {};
+  new Function("window", defsSrc)(win);
   new Function("window", storySrc)(win);
   const story = win.novelStory;
+  const definitions = win.novelDefinitions;
   assert.ok(story, "example must define window.novelStory");
+  assert.ok(definitions, "example must define window.novelDefinitions");
 
-  // Every referenced asset must exist inside the example.
-  const refs = new Set([...storySrc.matchAll(/assets\/[A-Za-z0-9_./-]+/g)].map((m) => m[0]));
+  // Every asset registered in definitions must exist inside the example.
+  const refs = new Set([...defsSrc.matchAll(/assets\/[A-Za-z0-9_./-]+/g)].map((m) => m[0]));
   assert.ok(refs.size >= 8, "example should reference several assets");
   for (const ref of refs) {
     assert.ok(fs.existsSync(path.join(root, ref)), `missing example asset: ${ref}`);
@@ -360,7 +364,7 @@ test("examples/test-novel plays through to both endings", () => {
     reg.get("#tine-choices").children.find((b) => b.textContent === label);
 
   // Good path: help Mika (affection 2), unlock the confession option.
-  TINE.start(story, { textSpeed: 0 });
+  TINE.start(story, { textSpeed: 0, definitions });
   TINE.next(); // morning -> daichi_arrives
   TINE.next(); // -> first_choice
   choiceByText("Ajudar Mika com os livros").click();
@@ -369,12 +373,17 @@ test("examples/test-novel plays through to both endings", () => {
   const confession = choiceByText("Contar o que você sente");
   assert.ok(confession, "confession option must be unlocked at affection 2");
   confession.click();
-  TINE.next(); // confession -> ending_branch -> good_ending
+  TINE.next(); // confession -> show_cg (auto) -> after_cg dialogue
+  assert.equal(TINE.current(), "after_cg");
+  assert.equal(reg.get("#tine-cg").style.display, "block");
+  assert.equal(reg.get("#tine-cg").children[0].src, "assets/cg/first-day.png");
+  TINE.next(); // after_cg -> hide_cg (auto) -> ending_branch -> good_ending
   assert.equal(TINE.current(), "good_ending");
+  assert.equal(reg.get("#tine-cg").style.display, "none");
   assert.match(reg.get("#tine-text").textContent, /Final bom/);
 
   // Bittersweet path: leave alone (affection 0), confession stays hidden.
-  TINE.start(story, { textSpeed: 0 });
+  TINE.start(story, { textSpeed: 0, definitions });
   TINE.next();
   TINE.next();
   choiceByText("Sair sem dizer nada").click();
@@ -385,6 +394,154 @@ test("examples/test-novel plays through to both endings", () => {
   TINE.next(); // thanks -> ending_branch -> bittersweet_ending
   assert.equal(TINE.current(), "bittersweet_ending");
   assert.match(reg.get("#tine-text").textContent, /agridoce/);
+});
+
+test("definitions resolve ids for scene, character, audio and cg nodes", () => {
+  const reg = installDom();
+  const audio = audioFactoryLog();
+  const definitions = {
+    characters: {
+      sayori: {
+        name: "Sayori",
+        defaultExpression: "normal",
+        expressions: {
+          normal: "assets/characters/sayori/normal.png",
+          happy: "assets/characters/sayori/happy.png",
+          sad: "assets/characters/sayori/sad.png",
+        },
+      },
+    },
+    backgrounds: { classroom: "assets/backgrounds/classroom.png" },
+    music: { main_theme: "assets/music/main-theme.ogg" },
+    sounds: { door: "assets/sounds/door.ogg" },
+    cg: { sayori_event: "assets/cg/sayori-event.png" },
+  };
+
+  TINE.start({
+    start: "intro",
+    nodes: {
+      intro: { type: "scene", background: "classroom", next: "appears" },
+      appears: {
+        type: "character", action: "show", character: "sayori",
+        expression: "happy", position: "left", next: "line1",
+      },
+      line1: {
+        type: "dialogue", character: "sayori", text: "Oi!",
+        next: "sad_now",
+      },
+      sad_now: {
+        type: "character", action: "expression", character: "sayori",
+        expression: "sad", next: "line2",
+      },
+      line2: {
+        type: "dialogue", character: "sayori", text: "Triste...",
+        next: "music_on",
+      },
+      music_on: {
+        type: "audio", action: "music", resource: "main_theme",
+        volume: 0.25, loop: false, next: "door_sfx",
+      },
+      door_sfx: {
+        type: "audio", action: "sound", resource: "door", next: "show_event",
+      },
+      show_event: {
+        type: "cg", action: "show", resource: "sayori_event", next: "after_event",
+      },
+      after_event: {
+        type: "dialogue", character: "sayori", text: "Olha isso!",
+        next: "hide_event",
+      },
+      hide_event: { type: "cg", action: "hide", next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0, definitions, audioFactory: audio.factory });
+
+  // scene node resolved the background id without leaving the start node.
+  assert.equal(TINE.current(), "line1");
+  assert.match(reg.get("#tine-background").style.backgroundImage, /classroom\.png/);
+  // Speaker name comes from the definition, sprite from the expression.
+  assert.equal(reg.get("#tine-speaker").textContent, "Sayori");
+  let chars = reg.get("#tine-characters").children;
+  assert.equal(chars[0].src, "assets/characters/sayori/happy.png");
+  assert.equal(chars[0].alt, "Sayori");
+
+  TINE.next(); // line1 -> sad_now (auto) -> line2, position kept
+  assert.equal(TINE.current(), "line2");
+  chars = reg.get("#tine-characters").children;
+  assert.equal(chars.length, 1);
+  assert.equal(chars[0].src, "assets/characters/sayori/sad.png");
+  assert.equal(chars[0].className, "tine-character tine-character--left");
+
+  TINE.next(); // line2 -> music_on (auto) -> door_sfx (auto) -> show_event (auto) -> after_event
+  assert.equal(TINE.current(), "after_event");
+  assert.equal(audio.created[0].src, "assets/music/main-theme.ogg");
+  assert.equal(audio.created[0].volume, 0.25);
+  assert.equal(audio.created[0].loop, false);
+  assert.equal(audio.created[1].src, "assets/sounds/door.ogg");
+  assert.equal(reg.get("#tine-cg").style.display, "block");
+  assert.equal(reg.get("#tine-cg").children[0].src, "assets/cg/sayori-event.png");
+
+  TINE.next(); // after_event -> hide_event (auto) -> end
+  assert.equal(TINE.current(), "end");
+  assert.equal(reg.get("#tine-cg").style.display, "none");
+
+  // Definition getters.
+  assert.equal(TINE.getCharacter("sayori").name, "Sayori");
+  assert.equal(TINE.getExpression("sayori", "happy"), "assets/characters/sayori/happy.png");
+  assert.equal(TINE.getExpression("sayori"), "assets/characters/sayori/normal.png");
+  assert.equal(TINE.getBackground("classroom"), "assets/backgrounds/classroom.png");
+  assert.equal(TINE.getMusic("main_theme"), "assets/music/main-theme.ogg");
+  assert.equal(TINE.getSound("door"), "assets/sounds/door.ogg");
+  assert.equal(TINE.getCG("sayori_event"), "assets/cg/sayori-event.png");
+  assert.throws(() => TINE.getCharacter("monika"), /unknown character "monika"/);
+  assert.throws(() => TINE.getBackground("gym"), /unknown background "gym"/);
+});
+
+test("unknown expressions and characters warn instead of failing silently", () => {
+  const reg = installDom();
+  TINE.start({
+    start: "a",
+    nodes: {
+      a: {
+        type: "character", action: "show", character: "sayori",
+        expression: "crying", position: "center", next: "dialogue_12",
+      },
+      dialogue_12: {
+        type: "dialogue", character: "sayori", text: "sniff", next: "b",
+      },
+      b: { type: "dialogue", character: "monika", text: "hello", next: "end" },
+      end: { type: "end" },
+    },
+  }, {
+    textSpeed: 0,
+    definitions: {
+      characters: {
+        sayori: {
+          name: "Sayori", defaultExpression: "normal",
+          expressions: { normal: "assets/characters/sayori/normal.png" },
+        },
+      },
+    },
+  });
+
+  // Unknown expression fell back to the default sprite, with a warning
+  // naming the node responsible.
+  const chars = reg.get("#tine-characters").children;
+  assert.equal(chars[0].src, "assets/characters/sayori/normal.png");
+  const warnings = TINE.getWarnings();
+  assert.ok(
+    warnings.some((w) => w.message.includes('unknown expression "crying"') && w.node === "a"),
+    `expected expression warning, got ${JSON.stringify(warnings)}`,
+  );
+
+  TINE.next(); // dialogue_12 -> b (unknown character "monika")
+  assert.equal(reg.get("#tine-speaker").textContent, "monika");
+  assert.ok(
+    TINE.getWarnings().some(
+      (w) => w.message.includes('Unknown character "monika"') && w.node === "b",
+    ),
+    `expected character warning, got ${JSON.stringify(TINE.getWarnings())}`,
+  );
 });
 
 test("custom selectors are honored", () => {

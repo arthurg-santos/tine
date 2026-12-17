@@ -136,11 +136,25 @@ pub fn run(path: Option<&Path>) -> Result<()> {
     };
     match &project_root {
         Some(root) => match load_config(root) {
-            Ok(config) => checks.push(Check {
-                status: Status::Ok,
-                label: "TINE project".into(),
-                detail: format!("'{}' at {} (tine.json is valid)", config.name, root.display()),
-            }),
+            Ok(config) => {
+                checks.push(Check {
+                    status: Status::Ok,
+                    label: "TINE project".into(),
+                    detail: format!("'{}' at {} (tine.json is valid)", config.name, root.display()),
+                });
+                let resource_warnings =
+                    crate::project::definitions::validate_project_resources(root);
+                if !resource_warnings.is_empty() {
+                    checks.push(Check {
+                        status: Status::Info,
+                        label: "Project resources".into(),
+                        detail: format!(
+                            "{} definition/story warning(s); run `tine build` to list them",
+                            resource_warnings.len()
+                        ),
+                    });
+                }
+            }
             Err(e) => checks.push(Check {
                 status: Status::Missing,
                 label: "TINE project".into(),

@@ -9,6 +9,15 @@ const INDEX_HTML: &str = include_str!("../../templates/default/index.html");
 const STYLE_CSS: &str = include_str!("../../templates/default/style.css");
 const SCRIPT_JS: &str = include_str!("../../templates/default/script.js");
 const STORY_JS: &str = include_str!("../../templates/default/story.js");
+const DEFINITIONS_JS: &str = include_str!("../../templates/default/definitions.js");
+const SAYORI_NORMAL_PNG: &[u8] =
+    include_bytes!("../../templates/default/assets/characters/sayori/normal.png");
+const SAYORI_HAPPY_PNG: &[u8] =
+    include_bytes!("../../templates/default/assets/characters/sayori/happy.png");
+const SAYORI_SAD_PNG: &[u8] =
+    include_bytes!("../../templates/default/assets/characters/sayori/sad.png");
+const CLASSROOM_PNG: &[u8] =
+    include_bytes!("../../templates/default/assets/backgrounds/classroom.png");
 const TINE_VN_JS: &str = include_str!("../../templates/default/tine/tine-vn.js");
 const README_MD: &str = include_str!("../../templates/default/README.md");
 const GITIGNORE: &str = include_str!("../../templates/default/.gitignore");
@@ -29,10 +38,13 @@ const ICON_ICO: &[u8] = include_bytes!("../../templates/default/src-tauri/icons/
 const ASSET_DIRS: &[&str] = &[
     "assets/backgrounds",
     "assets/characters",
+    "assets/characters/sayori",
+    "assets/characters/monika",
     "assets/music",
     "assets/sounds",
     "assets/images",
     "assets/fonts",
+    "assets/cg",
 ];
 
 fn substitute(template: &str, config: &ProjectConfig, slug: &str) -> String {
@@ -98,6 +110,23 @@ pub fn generate_project(name: &str, dest: &Path) -> Result<ProjectConfig> {
         substitute(SCRIPT_JS, &config, &slug),
     )?;
     write_file(&dest.join("story.js"), STORY_JS)?;
+    write_file(&dest.join("definitions.js"), DEFINITIONS_JS)?;
+    write_file(
+        &dest.join("assets/characters/sayori/normal.png"),
+        SAYORI_NORMAL_PNG,
+    )?;
+    write_file(
+        &dest.join("assets/characters/sayori/happy.png"),
+        SAYORI_HAPPY_PNG,
+    )?;
+    write_file(
+        &dest.join("assets/characters/sayori/sad.png"),
+        SAYORI_SAD_PNG,
+    )?;
+    write_file(
+        &dest.join("assets/backgrounds/classroom.png"),
+        CLASSROOM_PNG,
+    )?;
     write_file(&dest.join("tine").join("tine-vn.js"), TINE_VN_JS)?;
     write_file(
         &dest.join("README.md"),

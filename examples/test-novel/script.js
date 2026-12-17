@@ -4,6 +4,7 @@
 // salvar/carregar/reiniciar a API publica do TINE.
 
 TINE.start(window.novelStory, {
+  definitions: window.novelDefinitions,
   textSpeed: 25,
   selectors: {
     stage: "#tine-stage",
@@ -14,6 +15,7 @@ TINE.start(window.novelStory, {
     text: "#tine-text",
     choices: "#tine-choices",
     ending: "#tine-ending",
+    cg: "#tine-cg",
   },
 });
 

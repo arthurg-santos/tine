@@ -5,6 +5,7 @@
 // Edit the selectors/options here to match your HTML, and style.css for the look.
 
 TINE.start(window.novelStory, {
+  definitions: window.novelDefinitions,
   textSpeed: 30,
   selectors: {
     stage: "#tine-stage",
@@ -15,5 +16,6 @@ TINE.start(window.novelStory, {
     text: "#tine-text",
     choices: "#tine-choices",
     ending: "#tine-ending",
+    cg: "#tine-cg",
   },
 });

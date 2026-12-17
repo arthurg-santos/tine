@@ -27,7 +27,12 @@ fn new_creates_complete_project() {
         "style.css",
         "script.js",
         "story.js",
+        "definitions.js",
         "tine/tine-vn.js",
+        "assets/characters/sayori/normal.png",
+        "assets/characters/sayori/happy.png",
+        "assets/backgrounds/classroom.png",
+        "assets/cg",
         "tine.json",
         "README.md",
         ".gitignore",
@@ -54,10 +59,13 @@ fn new_creates_complete_project() {
     assert!(html.contains("style.css"), "index.html must load style.css");
     assert!(html.contains("script.js"), "index.html must load script.js");
     assert!(html.contains("<title>MyNovel</title>"));
-    // Runtime contract: library first, story second, bootstrap last.
+    // Load order: runtime, definitions, story, bootstrap.
     let runtime_at = html
         .find("tine/tine-vn.js")
         .expect("index.html must load the runtime");
+    let definitions_at = html
+        .find("definitions.js")
+        .expect("index.html must load definitions.js");
     let story_at = html
         .find("story.js")
         .expect("index.html must load story.js");
@@ -65,14 +73,23 @@ fn new_creates_complete_project() {
         .find("script.js")
         .expect("index.html must load script.js");
     assert!(
-        runtime_at < story_at && story_at < script_at,
+        runtime_at < definitions_at && definitions_at < story_at && story_at < script_at,
         "script load order is wrong:\n{html}"
+    );
+    let definitions = std::fs::read_to_string(root.join("definitions.js")).unwrap();
+    assert!(
+        definitions.contains("window.novelDefinitions"),
+        "definitions.js must define window.novelDefinitions"
     );
 
     let script = std::fs::read_to_string(root.join("script.js")).unwrap();
     assert!(
         script.contains("TINE.start(window.novelStory"),
         "script.js must start the runtime:\n{script}"
+    );
+    assert!(
+        script.contains("definitions: window.novelDefinitions"),
+        "script.js must pass the definitions to the runtime:\n{script}"
     );
     let story = std::fs::read_to_string(root.join("story.js")).unwrap();
     assert!(

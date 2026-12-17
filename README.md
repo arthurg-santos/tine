@@ -13,9 +13,10 @@ Copyright (c) 2026 OnGames. Released under the MIT License.
 ## What TINE does
 
 - `tine new <name>` creates a ready-to-edit project: `index.html`,
-  `style.css`, `script.js`, `story.js`, the TINE VN Runtime in
-  `tine/tine-vn.js`, asset folders, a `tine.json` configuration file
-  and a Tauri application skeleton in `src-tauri/`.
+  `style.css`, `script.js`, `story.js`, `definitions.js` (the central
+  resource catalog), the TINE VN Runtime in `tine/tine-vn.js`, asset
+  folders, a `tine.json` configuration file and a Tauri application
+  skeleton in `src-tauri/`.
 - `tine run` stages the web files and starts the project in Tauri's desktop
   development mode.
 - `tine build` stages the web files and produces native distribution
@@ -164,6 +165,7 @@ MyNovel/
 ├── style.css
 ├── script.js
 ├── story.js
+├── definitions.js
 ├── tine/
 │   └── tine-vn.js
 ├── tine.json
@@ -171,10 +173,11 @@ MyNovel/
 ├── .gitignore
 ├── assets/
 │   ├── backgrounds/
-│   ├── characters/
+│   ├── characters/<name>/
 │   ├── music/
 │   ├── sounds/
 │   ├── images/
+│   ├── cg/
 │   └── fonts/
 └── src-tauri/
     ├── Cargo.toml
@@ -231,44 +234,90 @@ because its bundled `strip` is older than the system libraries. Running
 Generated projects include `tine/tine-vn.js`, a dependency-free JavaScript
 runtime that plays the narrative defined in `story.js`. There is no
 custom script language and no build step: `index.html` loads the runtime,
-then `story.js`, then `script.js`, which starts playback:
+then `definitions.js`, then `story.js`, then `script.js`, which starts
+playback with both objects:
 
 ```javascript
 TINE.start(window.novelStory, {
+  definitions: window.novelDefinitions,
   textSpeed: 30,
 });
 ```
 
+### Definitions: the resource catalog
+
+`definitions.js` registers every reusable resource once, as plain
+JavaScript (`window.novelDefinitions`). The story then references ids
+instead of repeating file paths:
+
+```javascript
+window.novelDefinitions = {
+  characters: {
+    sayori: {
+      name: "Sayori",
+      defaultExpression: "normal",
+      expressions: {
+        normal: "assets/characters/sayori/normal.png",
+        happy: "assets/characters/sayori/happy.png",
+        sad: "assets/characters/sayori/sad.png",
+      },
+    },
+  },
+  backgrounds: { classroom: "assets/backgrounds/classroom.png" },
+  music: { main_theme: "assets/music/main-theme.ogg" },
+  sounds: { door: "assets/sounds/door.ogg" },
+  cg: { sayori_event: "assets/cg/sayori-event.png" },
+};
+```
+
+Organize one folder per character under `assets/characters/` with one
+file per expression. The shape above is the contract; add entries freely
+without breaking existing projects. Explicit file paths (containing `/`)
+are still accepted anywhere an id is, for compatibility.
+
+Unknown ids or expressions are never silent: the runtime logs
+`TINE Warning: ...` with the node id (for example `Character "sayori"
+references an unknown expression "crying".` followed by `Node:
+dialogue_12`) and falls back to the default expression or raw value.
+`tine build` runs the same checks ahead of packaging — missing files,
+unknown references, invalid paths — printing them as warnings without
+blocking the build, so you can still develop while art is in progress.
+
 ### Story format
 
-`story.js` assigns an object with a `start` node id and a `nodes` map:
+`story.js` assigns an object with a `start` node id and a `nodes` map.
+Ids below come from `definitions.js`:
 
 ```javascript
 window.novelStory = {
   start: "intro",
   nodes: {
-    intro: {
-      type: "dialogue",
-      character: "Sayori",
-      text: "Oi! Como você está?",
-      background: "assets/backgrounds/classroom.png",
-      characters: [
-        { id: "sayori", position: "center",
-          sprite: "assets/characters/sayori-happy.png", expression: "happy" },
-      ],
-      music: { src: "assets/music/calm.mp3", volume: 0.5, loop: true },
-      set: { met_sayori: true },
-      next: "choice",
+    intro: { type: "scene", background: "classroom", next: "sayori_appears" },
+    sayori_appears: {
+      type: "character", action: "show", character: "sayori",
+      expression: "happy", position: "left", next: "dialogue_1",
+    },
+    dialogue_1: {
+      type: "dialogue", character: "sayori",
+      text: "Oi! Que bom que você chegou!",
+      set: { met_sayori: true }, next: "choice",
     },
     choice: {
       type: "choice",
       options: [
         { text: "Estou bem!", next: "happy", set: { mood: "happy" } },
-        { text: "Não muito...", next: "sad", if: "met_sayori", set: { mood: "sad" } },
+        { text: "Não muito...", next: "sayori_sad", if: "met_sayori", set: { mood: "sad" } },
       ],
     },
-    happy: { type: "dialogue", character: "Sayori", text: "Que bom!", next: "end" },
-    sad: { type: "dialogue", character: "Sayori", text: "Aconteceu alguma coisa?", next: "end" },
+    happy: { type: "dialogue", character: "sayori", text: "Que bom!", next: "sayori_sad" },
+    sayori_sad: {
+      type: "character", action: "expression", character: "sayori",
+      expression: "sad", next: "dialogue_2",
+    },
+    dialogue_2: {
+      type: "dialogue", character: "sayori",
+      text: "Na verdade, preciso conversar com você...", next: "end",
+    },
     end: { type: "end", text: "Fim." },
   },
 };
@@ -276,24 +325,32 @@ window.novelStory = {
 
 Node types:
 
-- `dialogue` — `character`, `text`, `next`. Clicking the dialogue box (or
-  calling `TINE.next()`) reveals the full line while it is typing, then
-  advances. `textSpeed` is milliseconds per character; `0` shows the
-  whole line at once.
+- `dialogue` — `character` (id; the displayed name comes from the
+  definitions), `text`, `next`, optional `expression` to swap that
+  character's sprite in place. Clicking the dialogue box (or calling
+  `TINE.next()`) reveals the full line while it is typing, then advances.
+  `textSpeed` is milliseconds per character; `0` shows the whole line.
 - `choice` — `options` (each with `text`, `next`, and optional `set`,
-  `if`, `background`, `characters`, `music`, `sfx`). Options whose `if`
-  condition is false are not shown.
+  `if`, `background`, `characters`, `music`, `sfx`, `cg`). Options whose
+  `if` condition is false are not shown.
 - `if` — `condition`, `then`, `else`; jumps immediately.
 - `set` / `jump` — apply `set` variables and jump to `next` immediately.
+- `scene` — applies `background` (id) and jumps to `next`.
+- `character` — `action: "show" | "hide" | "expression"`, with
+  `character`, `expression`, `position`; expression changes keep the
+  current position. Jumps to `next`.
+- `audio` — `action: "music" | "sound" | "stop"`, `resource` (music/sound
+  id), `volume`, `loop`. Jumps to `next`.
+- `cg` — `action: "show" | "hide"`, `resource` (CG id). Jumps to `next`.
 - `end` — stops the story and shows the ending element.
 
-Fields available on any node: `background` (image path, empty clears),
-`characters` (array of `{id, position, sprite, expression}`, positions
-`left`, `center`, `right`), `music` (path string, `{src, volume, loop}`,
-or `null` to stop; loop defaults to true), `sfx` (path string or
-`{src, volume}`), `set` (variables to assign when the node is entered),
-and `if` (condition; dialogue/`set`/`jump` nodes are skipped to `next`
-when false).
+Fields available on any node: `background` (id or path, empty clears),
+`characters` (array of `{id, expression, position}` — legacy `sprite`
+paths still work; positions `left`, `center`, `right`), `music` (id,
+path, `{src, volume, loop}`, or `null` to stop; loop defaults to true),
+`sfx` (id/path or `{src, volume}`), `cg` (id/path or `null` to hide),
+`set` (variables to assign when the node is entered), and `if`
+(condition; dialogue/`set`/`jump` nodes are skipped to `next` when false).
 
 Conditions are parsed by the runtime, never evaluated as code. Syntax:
 identifiers, numbers, `'quoted'` or `"quoted"` strings, `true`, `false`,
@@ -316,13 +373,23 @@ TINE.current();               // current node id
 TINE.setMusicVolume(v);       // 0..1
 TINE.setSfxVolume(v);         // 0..1
 TINE.stopMusic();
+TINE.getCharacter(id);        // definition object (throws if unknown)
+TINE.getExpression(id, expr); // sprite path (default expression if omitted)
+TINE.getBackground(id);
+TINE.getMusic(id);
+TINE.getSound(id);
+TINE.getCG(id);
+TINE.showCG(id);              // explicit paths also accepted by getters
+TINE.hideCG();
+TINE.getWarnings();           // [{ message, node }] collected so far
 ```
 
-Options: `textSpeed` (default 30), `musicVolume` (0.6), `sfxVolume`
+Options: `definitions` (the `window.novelDefinitions` catalog),
+`textSpeed` (default 30), `musicVolume` (0.6), `sfxVolume`
 (0.8), `transitionMs` (background fade class duration, 400), `endText`
 (fallback ending line), `audioFactory` and `storage` (embedding hooks),
 and `selectors` — CSS selectors for `stage`, `background`, `characters`,
-`dialogueBox`, `speaker`, `text`, `choices` and `ending` elements. The
+`dialogueBox`, `speaker`, `text`, `choices`, `ending` and `cg` elements. The
 defaults match the template's ids (`#tine-stage`, `#tine-text`, …
 ); point them at your own markup to restyle freely. Saves use
 `localStorage` under the `tine-vn-save:<slot>` key and fall back to
@@ -330,8 +397,9 @@ memory when storage is unavailable.
 
 A complete playable example lives in
 [`examples/test-novel/`](examples/test-novel/): two characters with
-expressions, two backgrounds, choices gated by a variable, two endings,
-and save/load buttons. `node --test tests/js/tine-vn.test.js` exercises
+expressions registered in `definitions.js`, two backgrounds, music and
+sound ids, a CG node, choices gated by a variable, two endings, and
+save/load buttons. `node --test tests/js/tine-vn.test.js` exercises
 the runtime itself, including that example.
 
 ## Configuration reference
@@ -417,6 +485,12 @@ the project path explicitly (`tine run path/to/project`).
 **The built app opens a window with a blank page** — check that
 `index.html` exists at the project root and that asset paths are relative
 (`assets/images/...`, not `/assets/...` or `../assets/...`).
+
+**`tine build` prints `warning: ... references missing file ...`** —
+a path registered in `definitions.js` (or used in `story.js`) does not
+exist on disk. The build continues; create the file at that path or fix
+the registration. Runtime `TINE Warning:` lines in the browser console
+name the node behind unknown ids/expressions the same way.
 
 **AppImage bundling fails with `failed to run linuxdeploy`** — on systems
 with very recent system libraries, the `strip` bundled inside the Tauri

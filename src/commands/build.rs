@@ -9,6 +9,9 @@ pub fn run(path: Option<&Path>) -> Result<()> {
     let cwd = std::env::current_dir()?;
     let root = resolve_project_root(path, &cwd)?;
     let config = load_config(&root)?;
+    for warning in crate::project::definitions::validate_project_resources(&root) {
+        eprintln!("warning: {warning}");
+    }
     stage_frontend(&root, &config)?;
     let outcome = build_app(&root)?;
     println!("Build succeeded.");

@@ -1,34 +1,43 @@
-// The story: plain JavaScript objects. The TINE VN Runtime reads this file.
+// The story: plain JavaScript objects, played by the TINE VN Runtime.
 //
-// Node fields you can use:
-//   type: "dialogue" | "choice" | "if" | "set" | "jump" | "end"
-//   character, text, next                (dialogue)
-//   options: [{ text, next, set, if }]   (choice)
-//   condition, then, else                (if)
-//   set: { variable: value }             (any node)
-//   if: "condition string"               (dialogue/set/jump are skipped when false)
-//   background: "assets/backgrounds/x.png"
-//   characters: [{ id, position: "left"|"center"|"right", sprite, expression }]
-//   music: "assets/music/x.mp3" | { src, volume, loop } | null (stops)
-//   sfx: "assets/sounds/x.mp3" | { src, volume }
-//
-// Condition syntax: identifiers, numbers, 'text', true/false, comparisons
-// (== != >= <= > <), &&, ||, ! and parentheses. Example: "mood == 'happy'"
+// Characters, backgrounds, music, sounds and CGs are referenced by the ids
+// registered in definitions.js. Node types:
+//   dialogue  { character (id), text, next, expression? }
+//   choice    { options: [{ text, next, set, if }] }
+//   if        { condition, then, else }
+//   set/jump  { set, next }
+//   scene     { background (id), next }
+//   character { action: "show"|"hide"|"expression", character, expression, position, next }
+//   audio     { action: "music"|"sound"|"stop", resource (id), volume, loop, next }
+//   cg        { action: "show"|"hide", resource (id), next }
+//   end       { text? }
+// Any node may also carry background, characters, music, sfx, cg and set.
+// Explicit asset paths (containing "/") still work for compatibility.
 
 window.novelStory = {
   start: "intro",
 
   nodes: {
     intro: {
+      type: "scene",
+      background: "classroom",
+      next: "sayori_appears",
+    },
+
+    sayori_appears: {
+      type: "character",
+      action: "show",
+      character: "sayori",
+      expression: "happy",
+      position: "left",
+      next: "dialogue_1",
+    },
+
+    dialogue_1: {
       type: "dialogue",
-      character: "Sayori",
-      text: "Oi! Como você está?",
-      // background: "assets/backgrounds/classroom.png",
-      // characters: [
-      //   { id: "sayori", position: "center",
-      //     sprite: "assets/characters/sayori-normal.png", expression: "normal" },
-      // ],
-      set: { met_sayori: true, mood: "neutral" },
+      character: "sayori",
+      text: "Oi! Que bom que você chegou!",
+      set: { met_sayori: true, mood: "happy" },
       next: "choice",
     },
 
@@ -36,27 +45,42 @@ window.novelStory = {
       type: "choice",
       options: [
         { text: "Estou bem!", next: "happy", set: { mood: "happy" } },
-        { text: "Não muito...", next: "sad", set: { mood: "sad" } },
+        { text: "Não muito...", next: "sad", if: "met_sayori", set: { mood: "sad" } },
       ],
     },
 
     happy: {
       type: "dialogue",
-      character: "Sayori",
+      character: "sayori",
       text: "Que bom!",
-      next: "end",
+      next: "sayori_sad",
     },
 
     sad: {
       type: "dialogue",
-      character: "Sayori",
+      character: "sayori",
       text: "Aconteceu alguma coisa?",
+      next: "sayori_sad",
+    },
+
+    sayori_sad: {
+      type: "character",
+      action: "expression",
+      character: "sayori",
+      expression: "sad",
+      next: "dialogue_2",
+    },
+
+    dialogue_2: {
+      type: "dialogue",
+      character: "sayori",
+      text: "Na verdade, preciso conversar com você...",
       next: "end",
     },
 
     end: {
       type: "end",
-      text: "Fim — obrigado por jogar. Edite story.js para continuar a história.",
+      text: "Fim — edite story.js e definitions.js para continuar a história.",
     },
   },
 };

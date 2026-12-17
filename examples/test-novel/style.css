@@ -158,6 +158,21 @@ body {
   font-size: 1.6rem;
 }
 
+/* CG overlay */
+
+.tine-cg {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+}
+
+.tine-cg-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
 /* Toolbar do exemplo (Salvar/Carregar/Reiniciar) */
 
 .tine-toolbar {

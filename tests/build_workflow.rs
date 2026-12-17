@@ -30,6 +30,7 @@ fn staging_copies_web_assets_and_skips_tooling() {
     assert!(dist.join("style.css").is_file());
     assert!(dist.join("script.js").is_file());
     assert!(dist.join("story.js").is_file());
+    assert!(dist.join("definitions.js").is_file());
     assert!(
         dist.join("tine/tine-vn.js").is_file(),
         "runtime must be staged with the project"

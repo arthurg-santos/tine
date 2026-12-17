@@ -10,11 +10,13 @@ desktop application with Tauri 2.
 - `index.html` — page structure and entry point
 - `style.css` — presentation
 - `story.js` — your narrative, as JavaScript objects (see below)
-- `script.js` — starts the TINE VN Runtime with your story
+- `definitions.js` — central catalog: characters and their expressions,
+  backgrounds, music, sounds and CGs, registered once by id
+- `script.js` — starts the TINE VN Runtime with your story and definitions
 - `tine/tine-vn.js` — the TINE VN Runtime itself; local, no dependencies
-- `assets/backgrounds/`, `assets/characters/`, `assets/music/`,
-  `assets/sounds/`, `assets/images/`, `assets/fonts/` — local assets,
-  referenced with relative paths such as `assets/images/title.png`
+- `assets/characters/<name>/`, `assets/backgrounds/`, `assets/music/`,
+  `assets/sounds/`, `assets/cg/`, `assets/images/`, `assets/fonts/` —
+  local assets, referenced from `definitions.js` by id
 
 The runtime renders into the elements in `index.html` chosen by
 `options.selectors` in `script.js`, so the interface stays plain HTML/CSS.
@@ -23,56 +25,82 @@ The runtime renders into the elements in `index.html` chosen by
 
 `story.js` assigns an object to `window.novelStory`:
 
+Register resources once in `definitions.js` (`window.novelDefinitions`):
+characters with named expressions (one file per expression, conventionally
+in `assets/characters/<id>/<expression>.png`), plus `backgrounds`,
+`music`, `sounds` and `cg` maps from id to file path. The story then uses
+only ids:
+
 ```javascript
 window.novelStory = {
   start: "intro",
   nodes: {
-    intro: {
-      type: "dialogue",
-      character: "Sayori",
-      text: "Oi! Como você está?",
-      background: "assets/backgrounds/classroom.png",
-      characters: [
-        { id: "sayori", position: "center",
-          sprite: "assets/characters/sayori-happy.png", expression: "happy" },
-      ],
-      music: { src: "assets/music/calm.mp3", volume: 0.5, loop: true },
-      set: { met_sayori: true },
-      next: "choice",
+    intro: { type: "scene", background: "classroom", next: "sayori_appears" },
+    sayori_appears: {
+      type: "character", action: "show", character: "sayori",
+      expression: "happy", position: "left", next: "dialogue_1",
+    },
+    dialogue_1: {
+      type: "dialogue", character: "sayori", text: "Oi! Que bom que você chegou!",
+      set: { met_sayori: true }, next: "choice",
     },
     choice: {
       type: "choice",
       options: [
         { text: "Estou bem!", next: "happy", set: { mood: "happy" } },
-        { text: "Não muito...", next: "sad", if: "met_sayori", set: { mood: "sad" } },
+        { text: "Não muito...", next: "sayori_sad", if: "met_sayori", set: { mood: "sad" } },
       ],
     },
-    happy: { type: "dialogue", character: "Sayori", text: "Que bom!", next: "end" },
-    sad: { type: "dialogue", character: "Sayori", text: "Aconteceu alguma coisa?", next: "end" },
+    happy: { type: "dialogue", character: "sayori", text: "Que bom!", next: "sayori_sad" },
+    sayori_sad: {
+      type: "character", action: "expression", character: "sayori",
+      expression: "sad", next: "dialogue_2",
+    },
+    dialogue_2: {
+      type: "dialogue", character: "sayori",
+      text: "Na verdade, preciso conversar com você...", next: "end",
+    },
     end: { type: "end", text: "Fim." },
   },
 };
 ```
 
-Node types: `dialogue` (speaker, text, click or `TINE.next()` to advance,
-`textSpeed` controls the typing effect and a click reveals the full line),
-`choice`, `if` (`condition`, `then`, `else`), `set` and `jump` (advance
-immediately), and `end`. Any node may also set `background`, `characters`
-(positions `left`/`center`/`right`), `music` (string, `{src, volume, loop}`
-or `null` to stop), `sfx`, and `set` variables. Conditions are strings such
-as `"affection >= 2 && met_sayori"`: identifiers, numbers, quoted text,
-`true`/`false`, comparisons (`== != >= <= > <`), `&&`, `||`, `!` and
-parentheses. They are parsed by the runtime, never evaluated as code.
+Node types: `dialogue` (character id — the speaker name comes from
+`definitions.js` — text, optional `expression` to swap the sprite
+in place; click or `TINE.next()` advances, `textSpeed` controls the typing
+effect), `choice`, `if` (`condition`, `then`, `else`), `set` and `jump`
+(advance immediately), `scene` (`background` id), `character`
+(`action: "show" | "hide" | "expression"` with `character`, `expression`,
+`position`), `audio` (`action: "music" | "sound" | "stop"`, `resource`
+id, `volume`, `loop`), `cg` (`action: "show" | "hide"`, `resource` id),
+and `end`. Any node may also set `background`, `characters`
+(`[{id, expression, position}]`, positions `left`/`center`/`right`),
+`music` (id, `{src, volume, loop}` or `null` to stop), `sfx`, `cg`, and
+`set` variables. Explicit file paths still work wherever an id is accepted.
+Conditions are strings such as `"affection >= 2 && met_sayori"`:
+identifiers, numbers, quoted text, `true`/`false`, comparisons
+(`== != >= <= > <`), `&&`, `||`, `!` and parentheses. They are parsed by
+the runtime, never evaluated as code.
 
 Runtime API (`TINE`): `start(story, options)`, `next()`, `restart()`,
 `getVariable(name)`, `setVariable(name, value)`, `save(slot)`, `load(slot)`
-(returns `false` when the slot is empty), plus `current()`, `hasSave(slot)`,
-`deleteSave(slot)`, `setMusicVolume(v)`, `setSfxVolume(v)` and `stopMusic()`.
-Saves store the current node, variables and stage (background, characters,
-music) in `localStorage`. Options: `textSpeed` (ms per character, `0` for
-instant), `musicVolume`, `sfxVolume`, `transitionMs`, `endText`, `selectors`
-(CSS selectors for stage, background, characters, dialogue box, speaker,
-text, choices and ending) and `audioFactory`/`storage` for embedding.
+(returns `false` when the slot is empty), `getCharacter(id)`,
+`getExpression(id, expression?)`, `getBackground(id)`, `getMusic(id)`,
+`getSound(id)`, `getCG(id)`, `showCG(id)`, `hideCG()`, plus `current()`,
+`hasSave(slot)`, `deleteSave(slot)`, `setMusicVolume(v)`, `setSfxVolume(v)`,
+`stopMusic()` and `getWarnings()`. The getters throw a clear error for
+unknown ids. Saves store the current node, variables and stage
+(background, characters, music) in `localStorage`. Options: `definitions`
+(the `window.novelDefinitions` catalog), `textSpeed` (ms per character, `0`
+for instant), `musicVolume`, `sfxVolume`, `transitionMs`, `endText`,
+`selectors` (CSS selectors for stage, background, characters, dialogue
+box, speaker, text, choices, ending and cg) and `audioFactory`/`storage`
+for embedding.
+
+Unknown ids and expressions never fail silently: the runtime logs
+`TINE Warning: ...` with the node id and falls back (default expression,
+raw speaker name), and `tine build` prints matching warnings for missing
+files or undefined references without blocking the build.
 
 ## Running during development
 

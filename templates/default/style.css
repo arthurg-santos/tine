@@ -146,6 +146,21 @@ body {
   background: #35485f;
 }
 
+/* CG overlay (shown by type: "cg" nodes / TINE.showCG) */
+
+.tine-cg {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+}
+
+.tine-cg-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
 /* Ending overlay (shown by the runtime at type: "end" nodes) */
 
 .tine-ending {

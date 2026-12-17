@@ -1,88 +1,108 @@
-// Exemplo jogavel do TINE VN Runtime.
-// Dois personagens (Mika e Daichi), dois cenarios (sala de aula e parque),
-// escolhas, variaveis, condicoes e dois finais. Os botoes Salvar/Carregar
-// da interface usam TINE.save/TINE.load.
+// Exemplo jogavel do TINE VN Runtime com definitions.js.
+// A historia usa apenas ids (personagens, cenarios, musicas, sons, CG);
+// todos os caminhos de arquivo estao registrados em definitions.js.
 
 window.novelStory = {
-  start: "morning",
+  start: "morning_scene",
 
   nodes: {
+    morning_scene: {
+      type: "scene",
+      background: "classroom",
+      next: "morning",
+    },
+
     morning: {
       type: "dialogue",
-      character: "Mika",
+      character: "mika",
       text: "Bom dia! Você chegou cedo hoje.",
-      background: "assets/backgrounds/classroom.png",
       characters: [
-        { id: "mika", position: "center", sprite: "assets/characters/mika-happy.png", expression: "happy" },
+        { id: "mika", position: "center", expression: "happy" },
       ],
-      music: { src: "assets/music/calm.wav", volume: 0.45, loop: true },
-      sfx: "assets/sounds/click.wav",
+      music: "calm",
       set: { affection: 0, helped_books: false },
+      next: "daichi_show",
+    },
+
+    daichi_show: {
+      type: "character",
+      action: "show",
+      character: "daichi",
+      expression: "surprised",
+      position: "right",
       next: "daichi_arrives",
     },
 
     daichi_arrives: {
       type: "dialogue",
-      character: "Daichi",
+      character: "daichi",
       text: "Ué... vocês já estão aqui?",
-      characters: [
-        { id: "mika", position: "left", sprite: "assets/characters/mika-happy.png", expression: "happy" },
-        { id: "daichi", position: "right", sprite: "assets/characters/daichi-surprised.png", expression: "surprised" },
-      ],
       next: "first_choice",
     },
 
     first_choice: {
       type: "choice",
       options: [
-        { text: "Ajudar Mika com os livros", next: "helped", set: { affection: 2, helped_books: true } },
+        { text: "Ajudar Mika com os livros", next: "helped_sfx", set: { affection: 2, helped_books: true } },
         { text: "Conversar com Daichi", next: "greeted", set: { affection: 1 } },
-        { text: "Sair sem dizer nada", next: "left_alone", set: { affection: 0 } },
+        { text: "Sair sem dizer nada", next: "mika_sad_show", set: { affection: 0 } },
       ],
+    },
+
+    helped_sfx: {
+      type: "audio",
+      action: "sound",
+      resource: "click",
+      next: "helped",
     },
 
     helped: {
       type: "dialogue",
-      character: "Mika",
+      character: "mika",
       text: "Obrigada! Você salvou meus livros.",
       characters: [
-        { id: "mika", position: "center", sprite: "assets/characters/mika-happy.png", expression: "happy" },
+        { id: "mika", position: "center", expression: "happy" },
       ],
-      sfx: "assets/sounds/click.wav",
       next: "park",
     },
 
     greeted: {
       type: "dialogue",
-      character: "Daichi",
+      character: "daichi",
       text: "A gente se fala. Bom dia pra vocês também.",
       characters: [
-        { id: "mika", position: "left", sprite: "assets/characters/mika-normal.png", expression: "normal" },
-        { id: "daichi", position: "right", sprite: "assets/characters/daichi-normal.png", expression: "normal" },
+        { id: "mika", position: "left", expression: "normal" },
+        { id: "daichi", position: "right", expression: "normal" },
       ],
       next: "park",
     },
 
+    mika_sad_show: {
+      type: "character",
+      action: "show",
+      character: "mika",
+      expression: "sad",
+      position: "center",
+      next: "left_alone",
+    },
+
     left_alone: {
       type: "dialogue",
-      character: "Mika",
+      character: "mika",
       text: "Ei, espera... está tudo bem?",
-      characters: [
-        { id: "mika", position: "center", sprite: "assets/characters/mika-sad.png", expression: "sad" },
-      ],
       next: "park",
     },
 
     park: {
       type: "dialogue",
-      character: "Mika",
+      character: "mika",
       text: "Mais tarde, no parque... que tarde bonita, não?",
-      background: "assets/backgrounds/park.png",
+      background: "park",
       characters: [
-        { id: "mika", position: "left", sprite: "assets/characters/mika-normal.png", expression: "normal" },
-        { id: "daichi", position: "right", sprite: "assets/characters/daichi-normal.png", expression: "normal" },
+        { id: "mika", position: "left", expression: "normal" },
+        { id: "daichi", position: "right", expression: "normal" },
       ],
-      music: { src: "assets/music/bright.wav", volume: 0.5, loop: true },
+      music: "bright",
       next: "second_choice",
     },
 
@@ -97,22 +117,42 @@ window.novelStory = {
 
     confession: {
       type: "dialogue",
-      character: "Mika",
+      character: "mika",
       text: "Eu... também gosto de você.",
       characters: [
-        { id: "mika", position: "left", sprite: "assets/characters/mika-happy.png", expression: "happy" },
-        { id: "daichi", position: "right", sprite: "assets/characters/daichi-normal.png", expression: "normal" },
+        { id: "mika", position: "left", expression: "happy" },
+        { id: "daichi", position: "right", expression: "normal" },
       ],
+      next: "show_cg",
+    },
+
+    show_cg: {
+      type: "cg",
+      action: "show",
+      resource: "first_day",
+      next: "after_cg",
+    },
+
+    after_cg: {
+      type: "dialogue",
+      character: "daichi",
+      text: "Então... amanhã a gente continua essa conversa.",
+      next: "hide_cg",
+    },
+
+    hide_cg: {
+      type: "cg",
+      action: "hide",
       next: "ending_branch",
     },
 
     thanks: {
       type: "dialogue",
-      character: "Daichi",
+      character: "daichi",
       text: "Foi um bom dia. Amanhã a gente se vê.",
       characters: [
-        { id: "mika", position: "left", sprite: "assets/characters/mika-normal.png", expression: "normal" },
-        { id: "daichi", position: "right", sprite: "assets/characters/daichi-normal.png", expression: "normal" },
+        { id: "mika", position: "left", expression: "normal" },
+        { id: "daichi", position: "right", expression: "normal" },
       ],
       next: "ending_branch",
     },

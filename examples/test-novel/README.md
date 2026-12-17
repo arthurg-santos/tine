@@ -1,9 +1,12 @@
 # Test Novel — exemplo do TINE VN Runtime
 
-Visual Novel completa e jogável para demonstrar o runtime:
-dois personagens (Mika e Daichi) com expressões diferentes, dois cenários
-(sala de aula e parque), diálogos, escolhas, variáveis, condição de
-afinidade, dois finais e salvamento/carregamento pelo slot 1.
+Visual Novel completa e jogável para demonstrar o runtime e o
+`definitions.js`: dois personagens (Mika e Daichi) com expressões
+diferentes, dois cenários (sala de aula e parque), diálogos, escolhas,
+variáveis, condição de afinidade, uma CG, dois finais e
+salvamento/carregamento pelo slot 1. Todos os recursos são registrados
+uma única vez em `definitions.js` e referenciados por id em `story.js`
+(nós `scene`, `character`, `audio` e `cg`).
 
 ## Como jogar
 
@@ -26,6 +29,7 @@ superior para testar os salvamentos.
 ## Arquivos
 
 - `story.js` — a narrativa em objetos JavaScript (`window.novelStory`)
+- `definitions.js` — catálogo central (`window.novelDefinitions`): personagens/expressões, cenários, músicas, sons e CG por id
 - `tine/tine-vn.js` — cópia do runtime do template
 - `script.js` — `TINE.start(...)` e os botões de salvamento
 - `assets/` — fundos, sprites e áudio gerados para o exemplo

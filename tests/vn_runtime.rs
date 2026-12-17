@@ -28,7 +28,9 @@ fn example_is_a_complete_playable_project() {
         "style.css",
         "script.js",
         "story.js",
+        "definitions.js",
         "tine/tine-vn.js",
+        "assets/cg/first-day.png",
         "assets/backgrounds/classroom.png",
         "assets/backgrounds/park.png",
         "assets/characters/mika-happy.png",
@@ -59,6 +61,16 @@ fn example_is_a_complete_playable_project() {
     );
     assert!(story.contains("window.novelStory"));
 
+    let definitions = std::fs::read_to_string(root.join("definitions.js")).unwrap();
+    assert!(
+        definitions.contains("window.novelDefinitions"),
+        "example must define window.novelDefinitions"
+    );
+    assert!(
+        definitions.contains("first_day: \"assets/cg/first-day.png\""),
+        "example must register its CG centrally"
+    );
+
     let script = std::fs::read_to_string(root.join("script.js")).unwrap();
     assert!(
         script.contains("TINE.start(window.novelStory"),
@@ -73,15 +85,58 @@ fn example_is_a_complete_playable_project() {
         "example must demonstrate loading"
     );
 
-    // Every asset path mentioned in the story must exist on disk.
-    for token in story.split(|c: char| !(c.is_ascii_alphanumeric() || "/._-".contains(c))) {
-        if let Some(asset) = token.strip_prefix("assets/") {
-            if asset.contains('.') {
-                assert!(
-                    root.join(token).exists(),
-                    "story references missing asset {token}"
-                );
+    assert!(
+        script.contains("definitions: window.novelDefinitions"),
+        "example must pass definitions to the runtime"
+    );
+
+    // Every asset path mentioned in definitions/story must exist on disk.
+    for source in [&story, &definitions] {
+        for token in source.split(|c: char| !(c.is_ascii_alphanumeric() || "/._-".contains(c))) {
+            if let Some(asset) = token.strip_prefix("assets/") {
+                if asset.contains('.') {
+                    assert!(
+                        root.join(token).exists(),
+                        "source references missing asset {token}"
+                    );
+                }
             }
         }
     }
+}
+
+#[test]
+fn example_passes_resource_validation() {
+    let root = repo_file(&["examples", "test-novel"]);
+    let warnings = tine::project::definitions::validate_project_resources(&root);
+    assert!(
+        warnings.is_empty(),
+        "example must validate cleanly:\n{}",
+        warnings.join("\n")
+    );
+}
+
+#[test]
+fn generated_project_passes_resource_validation() {
+    let dir = std::env::temp_dir().join(format!("tine-defs-gen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tine"))
+        .args(["new", "DefsNovel"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "setup failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let root = dir.join("DefsNovel");
+    let warnings = tine::project::definitions::validate_project_resources(&root);
+    assert!(
+        warnings.is_empty(),
+        "generated project must validate cleanly:\n{}",
+        warnings.join("\n")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

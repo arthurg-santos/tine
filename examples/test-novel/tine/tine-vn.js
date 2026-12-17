@@ -3,8 +3,9 @@
  *
  * Load order in index.html:
  *   1. tine/tine-vn.js  (this file, exposes the global `TINE`)
- *   2. story.js         (sets window.novelStory)
- *   3. script.js        (calls TINE.start(window.novelStory, options))
+ *   2. definitions.js   (sets window.novelDefinitions, the resource catalog)
+ *   3. story.js         (sets window.novelStory)
+ *   4. script.js        (calls TINE.start(story, { definitions, ... }))
  *
  * The runtime renders into plain HTML elements selected by CSS selector
  * (see `options.selectors`), so the interface stays fully customizable
@@ -25,6 +26,7 @@
     text: "#tine-text",
     choices: "#tine-choices",
     ending: "#tine-ending",
+    cg: "#tine-cg",
   };
 
   // ---------------------------------------------------------------- state
@@ -201,6 +203,152 @@
     }
   }
 
+  // ---------------------------------------------------------- definitions
+  // window.novelDefinitions (definitions.js) is a catalog: characters with
+  // named expressions, backgrounds, music, sounds and CGs, all addressed
+  // by id in story.js. Explicit paths (containing "/" or a file extension)
+  // keep working for compatibility with older stories.
+  function warn(message) {
+    var nodeId = state ? state.currentId : null;
+    if (state) state.warnings.push({ message: message, node: nodeId });
+    var text = "TINE Warning: " + message;
+    if (nodeId) text += "\nNode: " + nodeId;
+    if (global.console && typeof global.console.warn === "function") {
+      global.console.warn(text);
+    }
+  }
+
+  function isPathLike(value) {
+    return (
+      typeof value === "string" &&
+      (value.indexOf("/") !== -1 ||
+        value.indexOf("\\") !== -1 ||
+        /\.(png|jpe?g|gif|webp|svg|mp3|ogg|wav|m4a|flac)$/i.test(value))
+    );
+  }
+
+  function checkPathValidity(path) {
+    if (
+      path.indexOf("://") !== -1 ||
+      path.charAt(0) === "/" ||
+      path.split("/").indexOf("..") !== -1
+    ) {
+      warn('Invalid asset path "' + path + '" (paths must be relative and stay inside the project)');
+    }
+  }
+
+  // Resolve a story reference against a definitions section. Unknown ids
+  // warn and fall back to the raw value; explicit paths pass through.
+  function resolveResource(section, value, label) {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== "string") {
+      warn(label + " reference must be a string id or path, got " + typeof value);
+      return null;
+    }
+    var table = state.definitions ? state.definitions[section] : null;
+    if (table && Object.prototype.hasOwnProperty.call(table, value)) {
+      var resolved = table[value];
+      if (typeof resolved === "string") checkPathValidity(resolved);
+      return resolved;
+    }
+    if (isPathLike(value)) {
+      checkPathValidity(value);
+      return value;
+    }
+    warn('Unknown ' + label + ' "' + value + '" (not in definitions.' + section + ")");
+    return value;
+  }
+
+  // Strict variant for the public getters: clear error instead of fallback.
+  function resolveResourceStrict(section, value, label) {
+    if (typeof value !== "string" || !value) {
+      throw new Error("TINE: " + label + " id must be a non-empty string");
+    }
+    var table = state.definitions ? state.definitions[section] : null;
+    if (table && Object.prototype.hasOwnProperty.call(table, value)) {
+      return table[value];
+    }
+    if (isPathLike(value)) return value;
+    throw new Error('TINE: unknown ' + label + ' "' + value + '" (not in definitions.' + section + ")");
+  }
+
+  function characterDef(id) {
+    if (!state.definitions || !state.definitions.characters) return null;
+    var def = state.definitions.characters[id];
+    return def && typeof def === "object" ? def : null;
+  }
+
+  function resolveExpressionSprite(characterId, expressionId, def) {
+    if (!def) return { sprite: "", expression: expressionId || "" };
+    var expressions = def.expressions || {};
+    var wanted = expressionId || def.defaultExpression || "";
+    if (wanted && Object.prototype.hasOwnProperty.call(expressions, wanted)) {
+      checkPathValidity(expressions[wanted]);
+      return { sprite: expressions[wanted], expression: wanted };
+    }
+    if (wanted) {
+      warn('Character "' + characterId + '" references an unknown expression "' + wanted + '"');
+    }
+    var fallback = def.defaultExpression || "";
+    if (fallback && Object.prototype.hasOwnProperty.call(expressions, fallback)) {
+      return { sprite: expressions[fallback], expression: fallback };
+    }
+    var first = Object.keys(expressions)[0] || "";
+    return {
+      sprite: first ? expressions[first] : "",
+      expression: first,
+    };
+  }
+
+  // Normalize "mika", {id} , {character} or legacy {sprite} entries into a
+  // stage record {id, name, position, sprite, expression}.
+  function resolveCharacterEntry(entry) {
+    if (typeof entry === "string") entry = { id: entry };
+    if (!entry || typeof entry !== "object") return null;
+    var id = entry.id || entry.character || "";
+    var def = id ? characterDef(id) : null;
+    var resolved;
+    if (entry.sprite || entry.image || entry.src) {
+      var sprite = entry.sprite || entry.image || entry.src;
+      checkPathValidity(sprite);
+      resolved = { sprite: sprite, expression: entry.expression || "" };
+    } else if (def) {
+      resolved = resolveExpressionSprite(id, entry.expression, def);
+    } else {
+      if (
+        id &&
+        state.definitions.characters &&
+        Object.keys(state.definitions.characters).length > 0
+      ) {
+        warn('Unknown character "' + id + '" (not in definitions.characters)');
+      }
+      resolved = { sprite: "", expression: entry.expression || "" };
+    }
+    return {
+      id: id,
+      name: def && def.name ? def.name : id,
+      position: entry.position || "center",
+      sprite: resolved.sprite,
+      expression: resolved.expression,
+    };
+  }
+
+  function resolveSpeakerName(character) {
+    if (!character) return "";
+    var def = characterDef(character);
+    if (def && def.name) return def.name;
+    if (
+      state.definitions.characters &&
+      Object.keys(state.definitions.characters).length > 0 &&
+      typeof character === "string" &&
+      character.indexOf(" ") === -1 &&
+      character.indexOf("/") === -1
+    ) {
+      warn('Unknown character "' + character + '" (not in definitions.characters)');
+    }
+    return String(character);
+  }
+
   // ---------------------------------------------------------------- audio
   function createAudio(src) {
     if (state.options.audioFactory) return state.options.audioFactory(src);
@@ -274,15 +422,48 @@
   // ---------------------------------------------------------------- stage
   function applyStageFields(node) {
     if (node.background !== undefined) {
-      state.stage.background = node.background || null;
+      state.stage.background = node.background
+        ? resolveResource("backgrounds", node.background, "background")
+        : null;
       renderBackground();
     }
     if (node.characters !== undefined) {
-      state.stage.characters = Array.isArray(node.characters) ? node.characters.slice() : [];
+      var entries = Array.isArray(node.characters) ? node.characters : [];
+      state.stage.characters = entries
+        .map(resolveCharacterEntry)
+        .filter(function (entry) { return entry !== null; });
       renderCharacters();
     }
-    if (node.music !== undefined) applyMusic(node.music);
-    if (node.sfx !== undefined) playSfx(node.sfx);
+    if (node.music !== undefined) applyMusic(resolveMusicSpec(node.music));
+    if (node.sfx !== undefined) playSfx(resolveSfxSpec(node.sfx));
+    if (node.cg !== undefined) {
+      if (node.cg === null || node.cg === "") hideCG();
+      else showCG(node.cg);
+    }
+  }
+
+  function resolveMusicSpec(spec) {
+    if (spec === null || spec === undefined) return spec;
+    if (typeof spec === "string") return resolveResource("music", spec, "music");
+    if (typeof spec === "object" && spec.src) {
+      var copy = {};
+      Object.keys(spec).forEach(function (k) { copy[k] = spec[k]; });
+      copy.src = resolveResource("music", spec.src, "music");
+      return copy;
+    }
+    return spec;
+  }
+
+  function resolveSfxSpec(spec) {
+    if (spec === null || spec === undefined) return spec;
+    if (typeof spec === "string") return resolveResource("sounds", spec, "sound");
+    if (typeof spec === "object" && spec.src) {
+      var copy = {};
+      Object.keys(spec).forEach(function (k) { copy[k] = spec[k]; });
+      copy.src = resolveResource("sounds", spec.src, "sound");
+      return copy;
+    }
+    return spec;
   }
 
   function renderBackground() {
@@ -311,8 +492,8 @@
       var img = d.createElement("img");
       var position = character.position || "center";
       img.className = "tine-character tine-character--" + position;
-      img.src = character.sprite || character.image || character.src || "";
-      img.alt = character.id || character.name || "";
+      img.src = character.sprite || "";
+      img.alt = character.name || character.id || "";
       img.setAttribute("data-character-id", character.id || "");
       img.setAttribute("data-expression", character.expression || "");
       container.appendChild(img);
@@ -329,6 +510,107 @@
   function hideEnding() {
     var el = elOf("ending");
     if (el) el.style.display = "none";
+  }
+
+  function showCG(resource) {
+    var container = elOf("cg");
+    var src = resolveResource("cg", resource, "CG");
+    if (!container) {
+      warn('CG "' + resource + '" needs a CG container (options.selectors.cg)');
+      return;
+    }
+    var d = doc();
+    clearChildren(container);
+    if (d && src) {
+      var img = d.createElement("img");
+      img.className = "tine-cg-image";
+      img.src = src;
+      img.alt = "CG";
+      container.appendChild(img);
+    }
+    container.style.display = "block";
+  }
+
+  function hideCG() {
+    var container = elOf("cg");
+    if (!container) return;
+    clearChildren(container);
+    container.style.display = "none";
+  }
+
+  function upsertCharacter(entry, keepPosition) {
+    var index = -1;
+    state.stage.characters.forEach(function (existing, i) {
+      if (existing.id === entry.id) index = i;
+    });
+    if (index >= 0) {
+      if (keepPosition) entry.position = state.stage.characters[index].position;
+      state.stage.characters[index] = entry;
+    } else {
+      state.stage.characters.push(entry);
+    }
+  }
+
+  function applyCharacterNode(node) {
+    var action = node.action || "show";
+    var id = node.character || node.id || "";
+    if (action === "hide") {
+      if (!id) {
+        state.stage.characters = [];
+      } else {
+        state.stage.characters = state.stage.characters.filter(function (c) {
+          return c.id !== id;
+        });
+      }
+      renderCharacters();
+      return;
+    }
+    if (action === "show" || action === "expression") {
+      if (!id) {
+        throw new Error('TINE: "character" node "' + state.currentId + '" needs a "character" id');
+      }
+      var entry = resolveCharacterEntry({
+        id: id,
+        expression: node.expression,
+        position: node.position,
+        sprite: node.sprite,
+      });
+      if (entry) upsertCharacter(entry, node.position === undefined);
+      renderCharacters();
+      return;
+    }
+    throw new Error('TINE: unknown character action "' + action + '" at "' + state.currentId + '" (expected show, hide or expression)');
+  }
+
+  function applyAudioNode(node) {
+    var action = node.action || "music";
+    if (action === "music") {
+      if (node.resource === undefined) {
+        throw new Error('TINE: "audio" music node "' + state.currentId + '" needs a "resource"');
+      }
+      if (node.resource === null) {
+        stopMusic();
+        return;
+      }
+      applyMusic({
+        src: resolveResource("music", node.resource, "music"),
+        volume: node.volume,
+        loop: node.loop,
+      });
+      return;
+    }
+    if (action === "sound") {
+      if (!node.resource) {
+        throw new Error('TINE: "audio" sound node "' + state.currentId + '" needs a "resource"');
+      }
+      playSfx({ src: resolveResource("sounds", node.resource, "sound"), volume: node.volume });
+      return;
+    }
+    if (action === "stop") {
+      stopMusic();
+      return;
+    }
+    throw new Error('TINE: unknown audio action "' + action + '" at "' + state.currentId + '" (expected music, sound or stop)');
   }
 
   // --------------------------------------------------------------- typing
@@ -435,6 +717,34 @@
           if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + currentId + "\")");
           continue;
         }
+        case "scene": {
+          if (!node.next) throw new Error('TINE: "scene" node "' + currentId + '" needs a "next" node');
+          currentId = node.next;
+          if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + currentId + "\")");
+          continue;
+        }
+        case "character": {
+          applyCharacterNode(node);
+          if (!node.next) throw new Error('TINE: "character" node "' + currentId + '" needs a "next" node');
+          currentId = node.next;
+          if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + currentId + "\")");
+          continue;
+        }
+        case "audio": {
+          applyAudioNode(node);
+          if (!node.next) throw new Error('TINE: "audio" node "' + currentId + '" needs a "next" node');
+          currentId = node.next;
+          if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + currentId + "\")");
+          continue;
+        }
+        case "cg": {
+          if ((node.action || "show") === "hide") hideCG();
+          else showCG(node.resource || node.cg || node.image);
+          if (!node.next) throw new Error('TINE: "cg" node "' + currentId + '" needs a "next" node');
+          currentId = node.next;
+          if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + currentId + "\")");
+          continue;
+        }
         case "end": {
           renderEnd(node);
           return;
@@ -442,7 +752,7 @@
         default:
           throw new Error(
             'TINE: unknown node type "' + node.type + '" at "' + currentId +
-            '" (expected dialogue, choice, if, set, jump or end)'
+            '" (expected dialogue, choice, if, set, jump, scene, character, audio, cg or end)'
           );
       }
     }
@@ -451,7 +761,20 @@
   function renderDialogue(node) {
     stopTyping();
     clearChildren(elOf("choices"));
-    renderSpeaker(node.character);
+    if (node.expression && node.character) {
+      var onStage = null;
+      state.stage.characters.forEach(function (entry) {
+        if (entry.id === node.character) onStage = entry;
+      });
+      if (onStage) {
+        var def = characterDef(onStage.id);
+        var resolved = resolveExpressionSprite(onStage.id, node.expression, def);
+        onStage.sprite = resolved.sprite;
+        onStage.expression = resolved.expression;
+        renderCharacters();
+      }
+    }
+    renderSpeaker(resolveSpeakerName(node.character));
     startTyping(node.text || "");
   }
 
@@ -548,6 +871,8 @@
           audioFactory: options.audioFactory,
         },
         selectors: selectors,
+        definitions: options.definitions || {},
+        warnings: [],
         storage: resolveStorage(options),
         variables: {},
         currentId: null,
@@ -565,6 +890,7 @@
       }
 
       hideEnding();
+      hideCG();
       renderBackground();
       renderCharacters();
       gotoNode(story.start);
@@ -596,6 +922,7 @@
       state.ended = false;
       state.ending = null;
       hideEnding();
+      hideCG();
       renderBackground();
       renderCharacters();
       gotoNode(state.story.start);
@@ -630,6 +957,59 @@
     stopMusic: function () {
       if (!state) return;
       stopMusic();
+    },
+
+    getCharacter: function (id) {
+      if (!state) throw new Error("TINE.getCharacter: call TINE.start(story, options) first");
+      var def = characterDef(id);
+      if (!def) {
+        throw new Error('TINE: unknown character "' + id + '" (not in definitions.characters)');
+      }
+      return def;
+    },
+
+    getExpression: function (characterId, expressionId) {
+      var def = TINE.getCharacter(characterId);
+      var resolved = resolveExpressionSprite(characterId, expressionId, def);
+      if (!resolved.sprite) {
+        throw new Error('TINE: character "' + characterId + '" has no expression sprites registered');
+      }
+      return resolved.sprite;
+    },
+
+    getBackground: function (id) {
+      if (!state) throw new Error("TINE.getBackground: call TINE.start(story, options) first");
+      return resolveResourceStrict("backgrounds", id, "background");
+    },
+
+    getMusic: function (id) {
+      if (!state) throw new Error("TINE.getMusic: call TINE.start(story, options) first");
+      return resolveResourceStrict("music", id, "music");
+    },
+
+    getSound: function (id) {
+      if (!state) throw new Error("TINE.getSound: call TINE.start(story, options) first");
+      return resolveResourceStrict("sounds", id, "sound");
+    },
+
+    getCG: function (id) {
+      if (!state) throw new Error("TINE.getCG: call TINE.start(story, options) first");
+      return resolveResourceStrict("cg", id, "CG");
+    },
+
+    showCG: function (resource) {
+      if (!state) throw new Error("TINE.showCG: call TINE.start(story, options) first");
+      showCG(resource);
+    },
+
+    hideCG: function () {
+      if (!state) return;
+      hideCG();
+    },
+
+    getWarnings: function () {
+      if (!state) return [];
+      return state.warnings.slice();
     },
 
     save: function (slot) {
@@ -668,6 +1048,7 @@
       state.ended = false;
       state.ending = null;
       hideEnding();
+      hideCG();
       renderBackground();
       renderCharacters();
       if (data.stage && data.stage.music) applyMusic(data.stage.music);
