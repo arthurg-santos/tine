@@ -34,3 +34,26 @@ jobs:
         with:
           files: dist/tine.exe
           generate_release_notes: true
+
+  linux:
+    name: Build Linux binary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build TINE for Linux x64
+        run: cargo build --release --locked
+
+      - name: Prepare release asset
+        run: |
+          mkdir -p dist
+          cp target/release/tine dist/tine-linux-x64
+          chmod +x dist/tine-linux-x64
+
+      - name: Publish Linux binary to the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/tine-linux-x64
