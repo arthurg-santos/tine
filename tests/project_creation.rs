@@ -96,6 +96,22 @@ fn new_creates_complete_project() {
         story.contains("window.novelStory"),
         "story.js must define window.novelStory"
     );
+    let css = std::fs::read_to_string(root.join("style.css")).unwrap();
+    for position in [
+        "far-left",
+        "left",
+        "center-left",
+        "center",
+        "center-right",
+        "right",
+        "far-right",
+    ] {
+        assert!(
+            css.contains(&format!(".tine-character--{position}")),
+            "generated style.css must define the {position} character slot"
+        );
+    }
+
     let runtime = std::fs::read_to_string(root.join("tine/tine-vn.js")).unwrap();
     assert!(
         runtime.contains("TINE.start"),

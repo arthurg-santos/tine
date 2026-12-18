@@ -50,22 +50,76 @@ body {
   position: absolute;
   bottom: 0;
   max-height: 100%;
+  max-width: 26%;
   height: 92%;
   object-fit: contain;
   filter: drop-shadow(0 0.5rem 1rem rgba(0, 0, 0, 0.45));
+  /* Every slot is centered on its anchor, so sprites of different widths
+     spread evenly instead of overlapping edge-to-edge. */
+  transform: translateX(-50%);
+}
+
+/* Built-in slots, spread proportionally across the stage. The runtime
+   emits these class names from the `position` field; override or extend
+   them freely (custom positions just need a matching class). */
+
+.tine-character--far-left {
+  left: 9%;
 }
 
 .tine-character--left {
-  left: 6%;
+  left: 23%;
+}
+
+.tine-character--center-left {
+  left: 36.5%;
 }
 
 .tine-character--center {
   left: 50%;
-  transform: translateX(-50%);
+}
+
+.tine-character--center-right {
+  left: 63.5%;
 }
 
 .tine-character--right {
-  right: 6%;
+  left: 77%;
+}
+
+.tine-character--far-right {
+  left: 91%;
+}
+
+@media (max-width: 640px) {
+  .tine-character {
+    max-width: 34%;
+    height: 72%;
+  }
+
+  .tine-character--far-left {
+    left: 13%;
+  }
+
+  .tine-character--left {
+    left: 27%;
+  }
+
+  .tine-character--center-left {
+    left: 38.5%;
+  }
+
+  .tine-character--center-right {
+    left: 61.5%;
+  }
+
+  .tine-character--right {
+    left: 73%;
+  }
+
+  .tine-character--far-right {
+    left: 87%;
+  }
 }
 
 /* Dialogue box */

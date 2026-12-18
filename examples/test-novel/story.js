@@ -29,7 +29,7 @@ window.novelStory = {
       action: "show",
       character: "daichi",
       expression: "surprised",
-      position: "right",
+      position: "far-right",
       next: "daichi_arrives",
     },
 
@@ -71,8 +71,8 @@ window.novelStory = {
       character: "daichi",
       text: "A gente se fala. Bom dia pra vocês também.",
       characters: [
-        { id: "mika", position: "left", expression: "normal" },
-        { id: "daichi", position: "right", expression: "normal" },
+        { id: "mika", position: "center-left", expression: "normal" },
+        { id: "daichi", position: "far-right", expression: "normal" },
       ],
       next: "park",
     },
@@ -99,8 +99,8 @@ window.novelStory = {
       text: "Mais tarde, no parque... que tarde bonita, não?",
       background: "park",
       characters: [
-        { id: "mika", position: "left", expression: "normal" },
-        { id: "daichi", position: "right", expression: "normal" },
+        { id: "mika", position: "far-left", expression: "normal" },
+        { id: "daichi", position: "far-right", expression: "normal" },
       ],
       music: "bright",
       next: "second_choice",
@@ -120,8 +120,8 @@ window.novelStory = {
       character: "mika",
       text: "Eu... também gosto de você.",
       characters: [
-        { id: "mika", position: "left", expression: "happy" },
-        { id: "daichi", position: "right", expression: "normal" },
+        { id: "mika", position: "center-left", expression: "happy" },
+        { id: "daichi", position: "center-right", expression: "normal" },
       ],
       next: "show_cg",
     },
@@ -151,8 +151,8 @@ window.novelStory = {
       character: "daichi",
       text: "Foi um bom dia. Amanhã a gente se vê.",
       characters: [
-        { id: "mika", position: "left", expression: "normal" },
-        { id: "daichi", position: "right", expression: "normal" },
+        { id: "mika", position: "far-left", expression: "normal" },
+        { id: "daichi", position: "far-right", expression: "normal" },
       ],
       next: "ending_branch",
     },

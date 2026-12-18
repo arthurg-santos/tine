@@ -74,7 +74,10 @@ effect), `choice`, `if` (`condition`, `then`, `else`), `set` and `jump`
 `position`), `audio` (`action: "music" | "sound" | "stop"`, `resource`
 id, `volume`, `loop`), `cg` (`action: "show" | "hide"`, `resource` id),
 and `end`. Any node may also set `background`, `characters`
-(`[{id, expression, position}]`, positions `left`/`center`/`right`),
+(`[{id, expression, position}]`; positions are `far-left`, `left`,
+`center-left`, `center`, `center-right`, `right`, `far-right`, or a custom
+name with matching CSS — omitting `position` auto-distributes characters
+to free slots, center first),
 `music` (id, `{src, volume, loop}` or `null` to stop), `sfx`, `cg`, and
 `set` variables. Explicit file paths still work wherever an id is accepted.
 Conditions are strings such as `"affection >= 2 && met_sayori"`:

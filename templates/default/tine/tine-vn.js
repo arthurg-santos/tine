@@ -300,9 +300,41 @@
     };
   }
 
+  // Built-in horizontal slots, left to right. The runtime emits the class
+  // `tine-character--<position>`; the theme CSS anchors each slot. Custom
+  // position names work too — add a matching CSS class in your theme.
+  var CHARACTER_POSITIONS = [
+    "far-left", "left", "center-left", "center",
+    "center-right", "right", "far-right",
+  ];
+  // Order used when a character is shown without an explicit position:
+  // center first (single-character scenes), then outward, so simultaneous
+  // characters spread instead of stacking on the same spot.
+  var AUTO_POSITION_ORDER = [
+    "center", "center-left", "center-right", "left", "right",
+    "far-left", "far-right",
+  ];
+
+  function normalizePosition(requested, taken) {
+    if (requested === undefined || requested === null || requested === "") {
+      var used = taken || new Set();
+      for (var i = 0; i < AUTO_POSITION_ORDER.length; i++) {
+        if (!used.has(AUTO_POSITION_ORDER[i])) return AUTO_POSITION_ORDER[i];
+      }
+      return "center";
+    }
+    if (typeof requested !== "string") {
+      warn("Character position must be a string, got " + typeof requested);
+      return "center";
+    }
+    return requested;
+  }
+
   // Normalize "mika", {id} , {character} or legacy {sprite} entries into a
-  // stage record {id, name, position, sprite, expression}.
-  function resolveCharacterEntry(entry) {
+  // stage record {id, name, position, sprite, expression}. `taken` (a Set
+  // of positions already in use) drives auto-allocation when the entry
+  // carries no explicit position.
+  function resolveCharacterEntry(entry, taken) {
     if (typeof entry === "string") entry = { id: entry };
     if (!entry || typeof entry !== "object") return null;
     var id = entry.id || entry.character || "";
@@ -324,10 +356,13 @@
       }
       resolved = { sprite: "", expression: entry.expression || "" };
     }
+    var position = normalizePosition(entry.position, taken);
+    var used = taken || new Set();
+    used.add(position);
     return {
       id: id,
       name: def && def.name ? def.name : id,
-      position: entry.position || "center",
+      position: position,
       sprite: resolved.sprite,
       expression: resolved.expression,
     };
@@ -429,8 +464,9 @@
     }
     if (node.characters !== undefined) {
       var entries = Array.isArray(node.characters) ? node.characters : [];
+      var taken = new Set();
       state.stage.characters = entries
-        .map(resolveCharacterEntry)
+        .map(function (entry) { return resolveCharacterEntry(entry, taken); })
         .filter(function (entry) { return entry !== null; });
       renderCharacters();
     }
@@ -569,13 +605,29 @@
       if (!id) {
         throw new Error('TINE: "character" node "' + state.currentId + '" needs a "character" id');
       }
+      var taken = new Set();
+      state.stage.characters.forEach(function (existing) {
+        if (existing.id !== id) taken.add(existing.position);
+      });
       var entry = resolveCharacterEntry({
         id: id,
         expression: node.expression,
         position: node.position,
         sprite: node.sprite,
-      });
-      if (entry) upsertCharacter(entry, node.position === undefined);
+      }, taken);
+      if (entry) {
+        // Re-showing a character already on stage without an expression
+        // keeps the sprite it currently has.
+        var existing = null;
+        state.stage.characters.forEach(function (c) {
+          if (c.id === id) existing = c;
+        });
+        if (existing && node.expression === undefined && !node.sprite) {
+          entry.sprite = existing.sprite;
+          entry.expression = existing.expression;
+        }
+        upsertCharacter(entry, node.position === undefined);
+      }
       renderCharacters();
       return;
     }
@@ -844,6 +896,8 @@
   }
 
   var TINE = {
+    CHARACTER_POSITIONS: CHARACTER_POSITIONS.slice(),
+
     start: function (story, options) {
       validateStory(story);
       options = options || {};

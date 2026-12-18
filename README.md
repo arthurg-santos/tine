@@ -346,11 +346,28 @@ Node types:
 
 Fields available on any node: `background` (id or path, empty clears),
 `characters` (array of `{id, expression, position}` — legacy `sprite`
-paths still work; positions `left`, `center`, `right`), `music` (id,
+paths still work; positions `far-left`, `left`, `center-left`, `center`,
+`center-right`, `right`, `far-right`), `music` (id,
 path, `{src, volume, loop}`, or `null` to stop; loop defaults to true),
 `sfx` (id/path or `{src, volume}`), `cg` (id/path or `null` to hide),
 `set` (variables to assign when the node is entered), and `if`
 (condition; dialogue/`set`/`jump` nodes are skipped to `next` when false).
+
+#### Character positions
+
+Seven built-in slots distribute characters proportionally across the
+stage: `far-left`, `left`, `center-left`, `center`, `center-right`,
+`right`, `far-right` (the classic three keep working). The runtime emits
+`tine-character--<position>` on each sprite; the theme CSS anchors every
+slot centered on its percentage of the stage width (9% to 91%), with a
+small-screen media query that tightens the spread, so any number of
+simultaneous characters stays spaced instead of overlapping. Expression
+changes keep the character's current slot, and positions persist in
+saves. Override the `.tine-character--*` rules in your CSS, or invent a
+position name (for example `position: "near-left"`) and style
+`.tine-character--near-left` yourself. If a character is shown without a
+position, the runtime picks the first free slot — center first, then
+outward — so unordered casts spread automatically.
 
 Conditions are parsed by the runtime, never evaluated as code. Syntax:
 identifiers, numbers, `'quoted'` or `"quoted"` strings, `true`, `false`,

@@ -544,6 +544,89 @@ test("unknown expressions and characters warn instead of failing silently", () =
   );
 });
 
+test("all seven built-in positions render their slots", () => {
+  const reg = installDom();
+  const positions = [
+    "far-left", "left", "center-left", "center",
+    "center-right", "right", "far-right",
+  ];
+  assert.deepEqual(TINE.CHARACTER_POSITIONS, positions);
+
+  TINE.start({
+    start: "all",
+    nodes: {
+      all: {
+        type: "dialogue", text: "sete",
+        characters: positions.map((position, i) => ({
+          id: "c" + i, position, sprite: `assets/characters/c${i}.png`,
+        })),
+        next: "clear",
+      },
+      clear: { type: "dialogue", text: "limpa", characters: [], next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0 });
+
+  const rendered = reg.get("#tine-characters").children.map((el) => el.className);
+  assert.deepEqual(
+    rendered,
+    positions.map((p) => "tine-character tine-character--" + p),
+  );
+
+  // Positions survive a save/load round-trip.
+  assert.equal(TINE.save("pos"), true);
+  TINE.next();
+  assert.equal(reg.get("#tine-characters").children.length, 0);
+  assert.equal(TINE.load("pos"), true);
+  const restored = reg.get("#tine-characters").children.map((el) => el.className);
+  assert.deepEqual(restored, rendered);
+});
+
+test("omitted positions auto-distribute; expression swaps keep position", () => {
+  const reg = installDom();
+  const defsFor = (id) => ({
+    name: id.toUpperCase(),
+    defaultExpression: "normal",
+    expressions: {
+      normal: `assets/characters/${id}-normal.png`,
+      happy: `assets/characters/${id}-happy.png`,
+    },
+  });
+  TINE.start({
+    start: "show_a",
+    nodes: {
+      show_a: { type: "character", action: "show", character: "a", next: "show_b" },
+      show_b: { type: "character", action: "show", character: "b", next: "show_c" },
+      show_c: { type: "character", action: "show", character: "c", next: "a_happy" },
+      a_happy: {
+        type: "character", action: "expression", character: "a",
+        expression: "happy", next: "custom",
+      },
+      custom: {
+        type: "character", action: "show", character: "a",
+        position: "near-left", next: "end",
+      },
+      end: { type: "end" },
+    },
+  }, {
+    textSpeed: 0,
+    definitions: { characters: { a: defsFor("a"), b: defsFor("b"), c: defsFor("c") } },
+  });
+
+  // All three shows are automatic (no dialogue in between), so by now the
+  // stage holds a/b/c at center / center-left / center-right, and the
+  // expression swap kept a at center with the happy sprite. The custom
+  // position then moved a to its own CSS class.
+  const byId = {};
+  for (const el of reg.get("#tine-characters").children) {
+    byId[el.attributes["data-character-id"]] = el;
+  }
+  assert.equal(byId.a.className, "tine-character tine-character--near-left");
+  assert.equal(byId.a.src, "assets/characters/a-happy.png");
+  assert.equal(byId.b.className, "tine-character tine-character--center-left");
+  assert.equal(byId.c.className, "tine-character tine-character--center-right");
+});
+
 test("custom selectors are honored", () => {
   const reg = installDom(["#stage", "#bg", "#chars", "#box", "#who", "#line", "#opts", "#fin"]);
   TINE.start({
