@@ -73,7 +73,11 @@ effect), `choice`, `if` (`condition`, `then`, `else`), `set` and `jump`
 (`action: "show" | "hide" | "expression"` with `character`, `expression`,
 `position`), `audio` (`action: "music" | "sound" | "stop"`, `resource`
 id, `volume`, `loop`), `cg` (`action: "show" | "hide"`, `resource` id),
-and `end`. Any node may also set `background`, `characters`
+and `end`. A node that changes `background` may add
+`transition: { type: "fade" | "dissolve" | "none", duration: ms }` (or a
+bare string); the next node waits for the transition to finish,
+characters stay on stage, and `prefers-reduced-motion` makes every
+transition instant. Any node may also set `background`, `characters`
 (`[{id, expression, position}]`; positions are `far-left`, `left`,
 `center-left`, `center`, `center-right`, `right`, `far-right`, or a custom
 name with matching CSS — omitting `position` auto-distributes characters

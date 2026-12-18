@@ -36,8 +36,30 @@ body {
   transition: opacity 0.4s ease;
 }
 
-.tine-background.tine-transitioning {
-  opacity: 0.35;
+/* Scene transitions (runtime adds these during fade/dissolve; durations
+   are set inline per node). Characters are not affected. */
+
+.tine-background.tine-fade-out {
+  opacity: 0;
+}
+
+.tine-background-layer {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  transition: opacity 0.4s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tine-background,
+  .tine-background-layer {
+    transition: none;
+  }
+
+  .tine-next-indicator {
+    animation: none;
+  }
 }
 
 .tine-characters {

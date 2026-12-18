@@ -9,6 +9,7 @@ window.novelStory = {
     morning_scene: {
       type: "scene",
       background: "classroom",
+      transition: { type: "fade", duration: 400 },
       next: "morning",
     },
 
@@ -98,6 +99,7 @@ window.novelStory = {
       character: "mika",
       text: "Mais tarde, no parque... que tarde bonita, não?",
       background: "park",
+      transition: { type: "dissolve", duration: 600 },
       characters: [
         { id: "mika", position: "far-left", expression: "normal" },
         { id: "daichi", position: "far-right", expression: "normal" },

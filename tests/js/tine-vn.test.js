@@ -340,7 +340,7 @@ test("invalid stories fail with clear errors", () => {
   assert.throws(() => TINE.next(), /node "missing" not found/);
 });
 
-test("examples/test-novel plays through to both endings", () => {
+test("examples/test-novel plays through to both endings", async () => {
   const root = path.join(__dirname, "../../examples/test-novel");
   const storySrc = fs.readFileSync(path.join(root, "story.js"), "utf8");
   const defsSrc = fs.readFileSync(path.join(root, "definitions.js"), "utf8");
@@ -365,10 +365,12 @@ test("examples/test-novel plays through to both endings", () => {
 
   // Good path: help Mika (affection 2), unlock the confession option.
   TINE.start(story, { textSpeed: 0, definitions });
+  await sleep(550); // morning_scene fade (400ms) must finish first
   TINE.next(); // morning -> daichi_arrives
   TINE.next(); // -> first_choice
   choiceByText("Ajudar Mika com os livros").click();
-  TINE.next(); // helped -> park
+  TINE.next(); // helped -> park (dissolve 600ms) ...
+  await sleep(750); // ... which must finish before park renders
   TINE.next(); // park -> second_choice
   const confession = choiceByText("Contar o que você sente");
   assert.ok(confession, "confession option must be unlocked at affection 2");
@@ -384,10 +386,12 @@ test("examples/test-novel plays through to both endings", () => {
 
   // Bittersweet path: leave alone (affection 0), confession stays hidden.
   TINE.start(story, { textSpeed: 0, definitions });
+  await sleep(550);
   TINE.next();
   TINE.next();
   choiceByText("Sair sem dizer nada").click();
-  TINE.next(); // left_alone -> park
+  TINE.next(); // left_alone -> park (dissolve)
+  await sleep(750);
   TINE.next(); // park -> second_choice
   assert.equal(choiceByText("Contar o que você sente"), undefined);
   choiceByText("Só agradecer pelo dia").click();
@@ -625,6 +629,144 @@ test("omitted positions auto-distribute; expression swaps keep position", () => 
   assert.equal(byId.a.src, "assets/characters/a-happy.png");
   assert.equal(byId.b.className, "tine-character tine-character--center-left");
   assert.equal(byId.c.className, "tine-character tine-character--center-right");
+});
+
+test("fade transition blocks the next node until it finishes", async () => {
+  const reg = installDom();
+  TINE.start({
+    start: "room",
+    nodes: {
+      room: {
+        type: "dialogue", text: "na sala", background: "assets/backgrounds/a.png",
+        characters: [{ id: "mika", sprite: "assets/characters/mika.png" }],
+        next: "park_scene",
+      },
+      park_scene: {
+        type: "scene", background: "assets/backgrounds/b.png",
+        transition: { type: "fade", duration: 40 }, next: "park_line",
+      },
+      park_line: { type: "dialogue", text: "no parque", next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0 });
+
+  assert.equal(reg.get("#tine-text").textContent, "na sala");
+  TINE.next(); // enters the fade: park_line must not render yet
+  assert.equal(TINE.current(), "park_scene");
+  assert.equal(reg.get("#tine-text").textContent, "na sala");
+  assert.ok(reg.get("#tine-background").classList.contains("tine-fade-out"));
+  // Characters stay on stage untouched during the transition.
+  assert.equal(reg.get("#tine-characters").children.length, 1);
+
+  await sleep(90);
+  assert.equal(TINE.current(), "park_line");
+  assert.equal(reg.get("#tine-text").textContent, "no parque");
+  assert.match(reg.get("#tine-background").style.backgroundImage, /b\.png/);
+  assert.ok(!reg.get("#tine-background").classList.contains("tine-fade-out"));
+  assert.equal(reg.get("#tine-characters").children.length, 1);
+});
+
+test("dissolve crossfades a new layer over the old background", async () => {
+  const reg = installDom();
+  TINE.start({
+    start: "a",
+    nodes: {
+      a: {
+        type: "dialogue", text: "antes", background: "assets/backgrounds/a.png",
+        next: "b_scene",
+      },
+      b_scene: {
+        type: "scene", background: "assets/backgrounds/b.png",
+        transition: "dissolve", next: "b",
+      },
+      b: { type: "dialogue", text: "depois", next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0, transitionMs: 40 });
+
+  TINE.next();
+  // Mid-dissolve: a fading layer sits over the still-current background,
+  // and the next dialogue has not rendered.
+  const bg = reg.get("#tine-background");
+  assert.equal(bg.children.length, 1);
+  assert.equal(bg.children[0].className, "tine-background-layer");
+  assert.match(bg.children[0].style.backgroundImage, /b\.png/);
+  assert.equal(reg.get("#tine-text").textContent, "antes");
+
+  await sleep(90);
+  assert.equal(reg.get("#tine-text").textContent, "depois");
+  assert.equal(bg.children.length, 0, "layer must be cleaned up");
+  assert.match(bg.style.backgroundImage, /b\.png/);
+});
+
+test("none and absent transitions swap instantly; invalid ones warn", async () => {
+  const reg = installDom();
+  TINE.start({
+    start: "a",
+    nodes: {
+      a: { type: "dialogue", text: "a", background: "assets/backgrounds/a.png", next: "s1" },
+      s1: {
+        type: "scene", background: "assets/backgrounds/b.png",
+        transition: { type: "none", duration: 500 }, next: "b",
+      },
+      b: { type: "dialogue", text: "b", next: "s2" },
+      s2: {
+        type: "scene", background: "assets/backgrounds/c.png",
+        transition: { type: "sparkle", duration: 500 }, next: "c",
+      },
+      c: { type: "dialogue", text: "c", next: "s3" },
+      s3: { type: "scene", background: "assets/backgrounds/d.png", next: "d" },
+      d: { type: "dialogue", text: "d", next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0 });
+
+  TINE.next(); // a -> s1 (none: synchronous)
+  assert.equal(TINE.current(), "b");
+  assert.match(reg.get("#tine-background").style.backgroundImage, /b\.png/);
+
+  TINE.next(); // b -> s2 (invalid type: warns, still synchronous)
+  assert.equal(TINE.current(), "c");
+  assert.ok(
+    TINE.getWarnings().some((w) => w.message.includes('Unknown transition type "sparkle"')),
+    JSON.stringify(TINE.getWarnings()),
+  );
+
+  TINE.next(); // c -> s3 (absent: legacy instant behavior)
+  assert.equal(TINE.current(), "d");
+  assert.match(reg.get("#tine-background").style.backgroundImage, /d\.png/);
+});
+
+test("prefers-reduced-motion forces instant transitions", async () => {
+  const reg = installDom();
+  const previous = global.matchMedia;
+  global.matchMedia = (query) => ({
+    media: query,
+    matches: query.includes("prefers-reduced-motion"),
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  try {
+    TINE.start({
+      start: "a",
+      nodes: {
+        a: { type: "dialogue", text: "a", background: "assets/backgrounds/a.png", next: "s" },
+        s: {
+          type: "scene", background: "assets/backgrounds/b.png",
+          transition: { type: "fade", duration: 5000 }, next: "b",
+        },
+        b: { type: "dialogue", text: "b", next: "end" },
+        end: { type: "end" },
+      },
+    }, { textSpeed: 0 });
+    TINE.next();
+    assert.equal(TINE.current(), "b", "reduced motion must not wait");
+    assert.equal(reg.get("#tine-text").textContent, "b");
+  } finally {
+    if (previous === undefined) delete global.matchMedia;
+    else global.matchMedia = previous;
+  }
+  await sleep(10);
 });
 
 test("custom selectors are honored", () => {

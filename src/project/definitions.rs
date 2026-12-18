@@ -338,6 +338,7 @@ const COMMON_PROPS: &[&str] = &[
     "music",
     "sfx",
     "cg",
+    "transition",
 ];
 
 fn allowed_props(node_type: &str) -> Vec<&'static str> {
@@ -608,6 +609,73 @@ impl<'a> Validator<'a> {
         }
     }
 
+    fn check_transition(&mut self, obj: &BTreeMap<String, JsValue>, node: &str) {
+        let Some(spec) = obj.get("transition") else {
+            return;
+        };
+        let valid = ["none", "fade", "dissolve"];
+        match spec {
+            JsValue::Str(s) | JsValue::Bare(s) => {
+                if !valid.contains(&s.as_str()) {
+                    self.err_node(
+                        node,
+                        Some("transition"),
+                        format!("Unknown transition type \"{s}\""),
+                    );
+                }
+            }
+            JsValue::Object(inner) => {
+                if let Some(t) = inner.get("type") {
+                    match t.as_str() {
+                        Some(s) if valid.contains(&s) => {}
+                        Some(s) => self.err_node(
+                            node,
+                            Some("transition"),
+                            format!("Unknown transition type \"{s}\""),
+                        ),
+                        None => self.err_node(
+                            node,
+                            Some("transition"),
+                            "Transition \"type\" must be a string".to_string(),
+                        ),
+                    }
+                }
+                if let Some(duration) = inner.get("duration") {
+                    let raw = duration.as_str();
+                    let ok = raw
+                        .and_then(|r| r.parse::<f64>().ok())
+                        .map(|n| n >= 0.0)
+                        .unwrap_or(false);
+                    if !ok {
+                        self.err_node(
+                            node,
+                            Some("transition"),
+                            format!(
+                                "Invalid transition duration \"{}\" (must be a non-negative number)",
+                                raw.unwrap_or("<not a number>")
+                            ),
+                        );
+                    }
+                }
+                for key in inner.keys() {
+                    if !["type", "duration"].contains(&key.as_str()) {
+                        self.warn_node(
+                            node,
+                            Some("transition"),
+                            format!("Unknown transition property \"{key}\""),
+                        );
+                    }
+                }
+            }
+            _ => self.err_node(
+                node,
+                Some("transition"),
+                "Property \"transition\" must be a string or an object {type, duration}"
+                    .to_string(),
+            ),
+        }
+    }
+
     fn collect_literal_paths(&mut self, value: &JsValue, node: &str, seen: &mut BTreeSet<String>) {
         match value {
             JsValue::Str(s) | JsValue::Bare(s) if s.starts_with("assets/") => {
@@ -728,6 +796,7 @@ impl<'a> Validator<'a> {
         for key in ["background", "music", "sfx", "cg"] {
             self.check_resource_field(&obj, key, node_id);
         }
+        self.check_transition(&obj, node_id);
         if let Some(set) = obj.get("set") {
             if set.as_object().is_none() {
                 self.err_node(
@@ -840,6 +909,7 @@ impl<'a> Validator<'a> {
                             for key in ["background", "music", "sfx", "cg"] {
                                 self.check_resource_field(&option_obj, key, node_id);
                             }
+                            self.check_transition(&option_obj, node_id);
                             if let Some(set) = option_obj.get("set") {
                                 if set.as_object().is_none() {
                                     self.err_node(
@@ -1382,6 +1452,33 @@ mod tests {
             diags
                 .iter()
                 .any(|d| d.severity == Severity::Error && d.message.contains("has no \"next\"")),
+            "{diags:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn invalid_transitions_are_errors() {
+        let root = project_with(
+            "badtransition",
+            r#"window.novelStory = { start: "a", nodes: {
+              a: { type: "scene", background: "classroom",
+                   transition: { type: "sparkle", duration: 400 }, next: "b" },
+              b: { type: "scene", background: "classroom",
+                   transition: { type: "fade", duration: -50 }, next: "end" },
+              end: { type: "end" },
+            } };"#,
+        );
+        let diags = validate_project_detailed(&root);
+        assert!(
+            diags.iter().any(|d| d.severity == Severity::Error
+                && d.message.contains("Unknown transition type \"sparkle\"")
+                && d.property.as_deref() == Some("transition")),
+            "{diags:?}"
+        );
+        assert!(
+            diags.iter().any(|d| d.severity == Severity::Error
+                && d.message.contains("Invalid transition duration")),
             "{diags:?}"
         );
         let _ = std::fs::remove_dir_all(&root);

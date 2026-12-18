@@ -508,13 +508,117 @@
     el.style.backgroundImage = state.stage.background
       ? 'url("' + state.stage.background + '")'
       : "";
-    if (state.options.transitionMs > 0 && el.classList) {
-      el.classList.add("tine-transitioning");
-      var target = el;
-      global.setTimeout(function () {
-        if (target.classList) target.classList.remove("tine-transitioning");
-      }, state.options.transitionMs);
+  }
+
+  // ---------------------------------------------------------- transitions
+  // Per-node `transition` (string or {type, duration}) or the start-level
+  // `options.transition` default. Types: "none" (instant swap), "fade"
+  // (darken, swap, reveal) and "dissolve" (crossfade old and new layers).
+  // Duration defaults to options.transitionMs. Invalid values warn and
+  // behave as "none"; prefers-reduced-motion forces "none" everywhere.
+  var TRANSITION_TYPES = ["none", "fade", "dissolve"];
+
+  function reducedMotion() {
+    return (
+      typeof global.matchMedia === "function" &&
+      global.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function resolveTransition(owner) {
+    var spec = owner && owner.transition !== undefined ? owner.transition : state.options.transition;
+    if (spec === undefined || spec === null) return null;
+    var type;
+    var duration = state.options.transitionMs;
+    if (typeof spec === "string") {
+      type = spec;
+    } else if (typeof spec === "object") {
+      type = spec.type;
+      if (spec.duration !== undefined) {
+        var n = Number(spec.duration);
+        if (isNaN(n) || n < 0) {
+          warn('Invalid transition duration "' + spec.duration + '" (using default)');
+        } else {
+          duration = n;
+        }
+      }
+    } else {
+      warn("Invalid transition value (expected a string or {type, duration})");
+      return null;
     }
+    if (TRANSITION_TYPES.indexOf(type) === -1) {
+      warn(
+        'Unknown transition type "' + type + '" (expected "none", "fade" or "dissolve")'
+      );
+      return null;
+    }
+    if (type === "none" || duration <= 0 || reducedMotion()) return null;
+    return { type: type, duration: duration };
+  }
+
+  function resolvedBackgroundOf(owner) {
+    if (!owner.background) return null;
+    return resolveResource("backgrounds", owner.background, "background");
+  }
+
+  // If `owner` asks for a background change with a real transition, run it
+  // and invoke `done` afterwards (the background is already swapped by
+  // then, so the caller can simply continue). Returns true when deferred.
+  // Characters are never touched: they stay on stage throughout.
+  function maybeTransition(owner, done) {
+    if (!owner || owner.background === undefined) return false;
+    var transition = resolveTransition(owner);
+    if (!transition) return false;
+    var target = resolvedBackgroundOf(owner);
+    // resolveResource above already warned for unknown ids on this pass;
+    // the caller's applyStageFields resolves again to the same value.
+    if (target === state.stage.background) return false;
+    performTransition(target, transition, done);
+    return true;
+  }
+
+  function performTransition(target, transition, done) {
+    var el = elOf("background");
+    var d = doc();
+    function swapNow() {
+      state.stage.background = target;
+      renderBackground();
+    }
+    if (!el || !d) {
+      swapNow();
+      done();
+      return;
+    }
+    if (transition.type === "fade") {
+      var half = Math.max(1, Math.round(transition.duration / 2));
+      el.style.transitionDuration = half + "ms";
+      if (el.classList) el.classList.add("tine-fade-out");
+      global.setTimeout(function () {
+        swapNow();
+        if (el.classList) el.classList.remove("tine-fade-out");
+        global.setTimeout(function () {
+          el.style.transitionDuration = "";
+          done();
+        }, half);
+      }, half);
+      return;
+    }
+    // dissolve: fade a new layer in over the current background, then
+    // promote it to the base layer and drop it.
+    var layer = d.createElement("div");
+    layer.className = "tine-background-layer";
+    layer.style.backgroundImage = target ? 'url("' + target + '")' : "";
+    layer.style.transitionDuration = transition.duration + "ms";
+    layer.style.opacity = "0";
+    el.appendChild(layer);
+    global.setTimeout(function () {
+      layer.style.opacity = "1";
+      global.setTimeout(function () {
+        swapNow();
+        try { el.removeChild(layer); } catch (e) { /* already gone */ }
+        done();
+      }, transition.duration);
+    }, 0);
   }
 
   function renderCharacters() {
@@ -719,9 +823,14 @@
   }
 
   function gotoNode(id, opts) {
-    opts = opts || {};
-    var autoSteps = 0;
-    var currentId = id;
+    gotoStep(id, opts || {}, 0);
+  }
+
+  // Synchronous step machine. When a node requests a background transition,
+  // processing pauses (via maybeTransition's callback) until it finishes,
+  // then resumes at the same node — by then the background is already the
+  // target, so the transition is not re-triggered.
+  function gotoStep(currentId, opts, autoSteps) {
     while (true) {
       var node = nodeOrThrow(currentId);
       state.currentId = currentId;
@@ -738,6 +847,14 @@
           if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + currentId + "\")");
           continue;
         }
+      }
+
+      if (
+        maybeTransition(node, function () {
+          gotoStep(currentId, opts, autoSteps);
+        })
+      ) {
+        return;
       }
 
       applyStageFields(node);
@@ -860,9 +977,13 @@
 
   function chooseOption(option) {
     if (!option.next) throw new Error("TINE: choice option needs a \"next\" node");
-    applySet(option.set);
-    applyStageFields(option);
-    gotoNode(option.next);
+    function proceed() {
+      applySet(option.set);
+      applyStageFields(option);
+      gotoNode(option.next);
+    }
+    if (maybeTransition(option, proceed)) return;
+    proceed();
   }
 
   function renderEnd(node) {
@@ -921,6 +1042,7 @@
           musicVolume: options.musicVolume !== undefined ? options.musicVolume : 0.6,
           sfxVolume: options.sfxVolume !== undefined ? options.sfxVolume : 0.8,
           transitionMs: options.transitionMs !== undefined ? options.transitionMs : 400,
+          transition: options.transition,
           endText: options.endText,
           audioFactory: options.audioFactory,
         },

@@ -372,6 +372,37 @@ position name (for example `position: "near-left"`) and style
 position, the runtime picks the first free slot — center first, then
 outward — so unordered casts spread automatically.
 
+#### Scene transitions
+
+Any node that changes `background` may carry a `transition` — a string
+(`"fade"`, `"dissolve"`, `"none"`) or `{ type, duration }` with the
+duration in milliseconds:
+
+```javascript
+{
+  type: "scene",
+  background: "classroom",
+  transition: { type: "dissolve", duration: 600 },
+  next: "dialogue_1",
+}
+```
+
+- `none` — instant swap (also the behavior when `transition` is absent,
+  so older stories are unaffected).
+- `fade` — the background fades out, swaps, then fades back in
+  (half the duration each way).
+- `dissolve` — the new background fades in over the old one, then
+  replaces it.
+
+While a transition runs, the following node is not executed yet;
+characters stay on stage untouched. The default duration is
+`options.transitionMs` (400), and `options.transition` sets a project-wide
+default that nodes can override. When the operating system reports
+`prefers-reduced-motion`, every transition becomes instant. Unknown
+transition types and durations warn at runtime and are reported as
+errors by `tine validate`. The theme CSS hooks are
+`.tine-background.tine-fade-out` and `.tine-background-layer`.
+
 Conditions are parsed by the runtime, never evaluated as code. Syntax:
 identifiers, numbers, `'quoted'` or `"quoted"` strings, `true`, `false`,
 `null`, comparisons (`==`, `!=`, `>=`, `<=`, `>`, `<`), `&&`, `||`, `!`
@@ -406,7 +437,8 @@ TINE.getWarnings();           // [{ message, node }] collected so far
 
 Options: `definitions` (the `window.novelDefinitions` catalog),
 `textSpeed` (default 30), `musicVolume` (0.6), `sfxVolume`
-(0.8), `transitionMs` (background fade class duration, 400), `endText`
+(0.8), `transitionMs` (default transition duration in ms, 400),
+`transition` (project-wide default transition), `endText`
 (fallback ending line), `audioFactory` and `storage` (embedding hooks),
 and `selectors` — CSS selectors for `stage`, `background`, `characters`,
 `dialogueBox`, `speaker`, `text`, `choices`, `ending` and `cg` elements. The

@@ -21,6 +21,7 @@ window.novelStory = {
     intro: {
       type: "scene",
       background: "classroom",
+      transition: { type: "fade", duration: 500 },
       next: "sayori_appears",
     },
 
