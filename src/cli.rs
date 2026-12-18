@@ -6,11 +6,21 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "tine",
     version,
+    disable_version_flag = true,
     about = "TINE — The Incredible Novel Engine",
     long_about = "TINE is a lightweight Rust-based project generator and desktop exporter for HTML, CSS and JavaScript Visual Novels. It creates an editable project structure and packages it as a desktop application with Tauri 2. You write the game in standard web technologies; TINE handles project generation and desktop packaging.",
     arg_required_else_help = true
 )]
 pub struct Cli {
+    /// Print version (-v and -V both work).
+    #[arg(
+        short = 'v',
+        short_alias = 'V',
+        long = "version",
+        action = clap::ArgAction::Version
+    )]
+    pub version: Option<bool>,
+
     #[command(subcommand)]
     pub command: Commands,
 }

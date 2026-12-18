@@ -394,6 +394,9 @@
   function stopMusic() {
     if (state.music) {
       try { state.music.pause(); } catch (e) { /* ignore */ }
+      if (state.pendingMusic && state.pendingMusic.audio === state.music) {
+        state.pendingMusic = null;
+      }
       state.music = null;
     }
     state.stage.music = null;
@@ -413,12 +416,23 @@
     }
     stopMusic();
     var audio = createAudio(normalized.src);
-    if (!audio) return;
+    if (!audio) {
+      if (global.console) console.error('[TINE] Music unavailable (no Audio support): "' + normalized.src + '"');
+      warn('Music "' + normalized.src + '" could not be created (no Audio support in this WebView)');
+      return;
+    }
     audio.src = normalized.src;
     audio.loop = normalized.loop !== undefined ? Boolean(normalized.loop) : true;
     audio.volume = clampVolume(volume);
-    playSafe(audio);
+    if (global.console) {
+      console.log(
+        '[TINE] Music found: "' + normalized.src +
+          '" (volume ' + audio.volume + ", loop " + audio.loop + ")"
+      );
+    }
+    attachAudioLogs(audio, normalized.src, "Music");
     state.music = audio;
+    tryPlay(audio, normalized.src, "Music");
     state.stage.music = {
       src: normalized.src,
       volume: audio.volume,
@@ -426,11 +440,93 @@
     };
   }
 
-  function playSafe(audio) {
+  var MEDIA_ERROR_NAMES = {
+    1: "MEDIA_ERR_ABORTED",
+    2: "MEDIA_ERR_NETWORK",
+    3: "MEDIA_ERR_DECODE",
+    4: "MEDIA_ERR_SRC_NOT_SUPPORTED",
+  };
+
+  function attachAudioLogs(audio, src, label) {
+    if (!audio || typeof audio.addEventListener !== "function") return;
+    audio.addEventListener("canplay", function () {
+      if (global.console) console.log('[TINE] ' + label + ' loaded: "' + src + '"');
+    });
+    audio.addEventListener("error", function () {
+      var detail = "unknown error";
+      if (audio.error && audio.error.code) {
+        detail = (MEDIA_ERROR_NAMES[audio.error.code] || "MEDIA_ERR_" + audio.error.code) +
+          " (code " + audio.error.code + ")";
+      }
+      if (global.console) {
+        console.error('[TINE] ' + label + ' failed to load "' + src + '": ' + detail);
+      }
+      warn(label + ' failed to load "' + src + '": ' + detail);
+    });
+  }
+
+  // Play, but never silently: resolutions log "playing", rejections log
+  // the reason and park music as pending so the first user gesture
+  // (click/key/touch) retries it — WebViews commonly refuse audible
+  // autoplay before any interaction.
+  function tryPlay(audio, src, label) {
+    var result;
     try {
-      var p = audio.play();
-      if (p && typeof p.catch === "function") p.catch(function () { /* autoplay policy */ });
-    } catch (e) { /* ignore */ }
+      result = audio.play();
+    } catch (e) {
+      audioPlayFailed(audio, src, label, e);
+      return;
+    }
+    if (result && typeof result.then === "function") {
+      result.then(
+        function () {
+          if (state.pendingMusic && state.pendingMusic.audio === audio) {
+            state.pendingMusic = null;
+          }
+          if (global.console) console.log('[TINE] ' + label + ' playing: "' + src + '"');
+        },
+        function (e) { audioPlayFailed(audio, src, label, e); }
+      );
+    } else {
+      if (global.console) console.log('[TINE] ' + label + ' playing: "' + src + '"');
+    }
+  }
+
+  function audioPlayFailed(audio, src, label, err) {
+    var name = err && err.name ? err.name : "Error";
+    var message = err && err.message ? err.message : String(err);
+    if (global.console) {
+      console.error(
+        '[TINE] ' + label + ' playback failed for "' + src + '": ' + name + ": " + message
+      );
+    }
+    warn(label + ' playback failed for "' + src + '": ' + name + ": " + message);
+    if (label === "Music") {
+      state.pendingMusic = { audio: audio, src: src };
+      bindAudioUnlock();
+    }
+  }
+
+  function bindAudioUnlock() {
+    if (!state || state.audioUnlockBound) return;
+    var target = null;
+    var d = doc();
+    if (d && typeof d.addEventListener === "function") target = d;
+    else if (typeof global.addEventListener === "function") target = global;
+    if (!target) return;
+    state.audioUnlockBound = true;
+    var events = ["pointerdown", "keydown", "touchstart", "click"];
+    events.forEach(function (eventName) {
+      target.addEventListener(eventName, function () {
+        var pending = state && state.pendingMusic;
+        if (!pending || state.music !== pending.audio) return;
+        state.pendingMusic = null; // de-duplicates multiple unlock listeners
+        if (global.console) {
+          console.log('[TINE] Retrying music playback after user interaction: "' + pending.src + '"');
+        }
+        tryPlay(pending.audio, pending.src, "Music");
+      });
+    });
   }
 
   function playSfx(spec) {
@@ -440,12 +536,20 @@
       throw new Error("TINE: sfx must be a src string or { src, volume }");
     }
     var audio = createAudio(normalized.src);
-    if (!audio) return;
+    if (!audio) {
+      if (global.console) console.error('[TINE] Sound effect unavailable (no Audio support): "' + normalized.src + '"');
+      warn('Sound effect "' + normalized.src + '" could not be created (no Audio support in this WebView)');
+      return;
+    }
     audio.src = normalized.src;
     audio.volume = clampVolume(
       normalized.volume !== undefined ? normalized.volume : state.options.sfxVolume
     );
-    playSafe(audio);
+    if (global.console) {
+      console.log('[TINE] Sound effect found: "' + normalized.src + '" (volume ' + audio.volume + ")");
+    }
+    attachAudioLogs(audio, normalized.src, "Sound effect");
+    tryPlay(audio, normalized.src, "Sound effect");
   }
 
   function clampVolume(v) {
@@ -1248,6 +1352,8 @@
         ending: null,
         stage: { background: null, characters: [], music: null },
         music: null,
+        pendingMusic: null,
+        audioUnlockBound: false,
         typing: { active: false, full: "", shown: 0, timer: null },
       };
 

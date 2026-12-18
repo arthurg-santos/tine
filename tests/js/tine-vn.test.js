@@ -949,6 +949,130 @@ test("invalid character transitions warn and stay instant; reduced motion too", 
   await sleep(5);
 });
 
+test("blocked music playback is logged and retried after a user gesture", async () => {
+  installDom();
+  const logs = [];
+  const errors = [];
+  const origLog = console.log;
+  const origError = console.error;
+  const gestureHandlers = [];
+  console.log = (...args) => logs.push(args.join(" "));
+  console.error = (...args) => errors.push(args.join(" "));
+  global.addEventListener = (type, fn) => gestureHandlers.push(fn);
+
+  let playCalls = 0;
+  const factory = (src) => ({
+    src,
+    volume: 1,
+    loop: false,
+    play() {
+      playCalls += 1;
+      if (playCalls === 1) {
+        const err = new Error("play() failed because the user didn't interact with the document first");
+        err.name = "NotAllowedError";
+        return Promise.reject(err);
+      }
+      return Promise.resolve();
+    },
+    pause() {},
+  });
+
+  try {
+    TINE.start({
+      start: "intro",
+      nodes: {
+        intro: { type: "scene", background: "assets/backgrounds/a.png", next: "music_on" },
+        music_on: { type: "audio", action: "music", resource: "main_theme", loop: true, next: "line" },
+        line: { type: "dialogue", text: "oi", next: "end" },
+        end: { type: "end" },
+      },
+    }, {
+      textSpeed: 0,
+      definitions: { music: { main_theme: "assets/music/main.mp3" } },
+      audioFactory: factory,
+    });
+
+    await sleep(20);
+    assert.equal(playCalls, 1);
+    assert.ok(
+      logs.some((l) => l.includes('Music found: "assets/music/main.mp3"')),
+      `expected found log, got: ${logs.join(" | ")}`,
+    );
+    assert.ok(
+      errors.some((l) => l.includes("Music playback failed") && l.includes("NotAllowedError")),
+      `expected playback error log, got: ${errors.join(" | ")}`,
+    );
+    assert.ok(
+      TINE.getWarnings().some((w) => w.message.includes("Music playback failed")),
+      `expected runtime warning, got: ${JSON.stringify(TINE.getWarnings())}`,
+    );
+
+    // First user gesture unlocks and retries playback.
+    gestureHandlers.forEach((fn) => fn({ type: "pointerdown" }));
+    await sleep(20);
+    assert.equal(playCalls, 2);
+    assert.ok(logs.some((l) => l.includes("Retrying music playback")), logs.join(" | "));
+    assert.ok(logs.some((l) => l.includes('Music playing: "assets/music/main.mp3"')), logs.join(" | "));
+  } finally {
+    console.log = origLog;
+    console.error = origError;
+    delete global.addEventListener;
+  }
+});
+
+test("media load failures are logged with the browser error code", async () => {
+  installDom();
+  const logs = [];
+  const errors = [];
+  const origLog = console.log;
+  const origError = console.error;
+  console.log = (...args) => logs.push(args.join(" "));
+  console.error = (...args) => errors.push(args.join(" "));
+
+  const handlers = {};
+  const audio = {
+    src: "",
+    volume: 1,
+    loop: false,
+    error: null,
+    addEventListener(type, fn) { (handlers[type] ||= []).push(fn); },
+    play() { return Promise.resolve(); },
+    pause() {},
+  };
+
+  try {
+    TINE.start({
+      start: "music_on",
+      nodes: {
+        music_on: { type: "audio", action: "music", resource: "main_theme", next: "end" },
+        end: { type: "end" },
+      },
+    }, {
+      textSpeed: 0,
+      definitions: { music: { main_theme: "assets/music/main.mp3" } },
+      audioFactory: () => audio,
+    });
+
+    (handlers.canplay || []).forEach((fn) => fn());
+    assert.ok(logs.some((l) => l.includes('Music loaded: "assets/music/main.mp3"')), logs.join(" | "));
+
+    audio.error = { code: 4 };
+    (handlers.error || []).forEach((fn) => fn());
+    assert.ok(
+      errors.some((l) => l.includes("MEDIA_ERR_SRC_NOT_SUPPORTED")),
+      errors.join(" | "),
+    );
+    assert.ok(
+      TINE.getWarnings().some((w) => w.message.includes("MEDIA_ERR_SRC_NOT_SUPPORTED")),
+      JSON.stringify(TINE.getWarnings()),
+    );
+  } finally {
+    console.log = origLog;
+    console.error = origError;
+  }
+  await sleep(5);
+});
+
 test("custom selectors are honored", () => {
   const reg = installDom(["#stage", "#bg", "#chars", "#box", "#who", "#line", "#opts", "#fin"]);
   TINE.start({
