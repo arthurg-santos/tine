@@ -140,4 +140,7 @@ ship updates, since operating systems use it to recognise the app.
 ## Environment problems
 
 Run `tine doctor` to check for Rust, the Tauri CLI and the native
-libraries needed to build on your platform.
+libraries needed to build on your platform. Run `tine validate` to check
+`story.js` and `definitions.js` for syntax errors, broken node
+references, undefined characters/resources and missing asset files
+(exit code 2 when errors are found; validation never modifies files).

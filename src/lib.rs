@@ -16,6 +16,7 @@ pub fn execute(cli: Cli) -> Result<()> {
         Commands::Run { path } => commands::run::run(path.as_deref()),
         Commands::Build { path } => commands::build::run(path.as_deref()),
         Commands::Doctor { path } => commands::doctor::run(path.as_deref()),
+        Commands::Validate { path } => commands::validate::run(path.as_deref()),
     }
 }
 
@@ -24,6 +25,9 @@ pub fn main_entry() -> std::process::ExitCode {
     match execute(cli) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(err) => {
+            if let Some(status) = err.downcast_ref::<error::SilentExitStatus>() {
+                return std::process::ExitCode::from(status.0.clamp(1, 255) as u8);
+            }
             if let Some(status) = err.downcast_ref::<error::ExitStatusError>() {
                 eprintln!("error: command failed with exit code {}", status.0);
                 return std::process::ExitCode::from(status.0.clamp(1, 255) as u8);

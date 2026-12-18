@@ -24,6 +24,9 @@ Copyright (c) 2026 OnGames. Released under the MIT License.
   Windows) through the official Tauri bundler.
 - `tine doctor` checks that Rust, cargo-tauri and the native WebView
   development libraries are present, and validates the current project.
+- `tine validate` analyzes `story.js` and `definitions.js` — syntax,
+  node references, defined characters/resources and asset files —
+  reporting errors and warnings separately without modifying anything.
 
 Every generated project ships the TINE VN Runtime, a dependency-free
 JavaScript library that plays the narrative you write in `story.js`:
@@ -457,6 +460,48 @@ Window size, title and identifier are copied into
 `tine.json` for validation and staging behaviour; change
 `tauri.conf.json` for bundler targets, icons and installers.
 
+## Validating a project
+
+```bash
+tine validate
+```
+
+Run inside a project (an explicit path argument works too). Validation is
+read-only: no project file is modified. It checks `story.js` and
+`definitions.js` for:
+
+- syntax errors in either file (reported with line and column);
+- `start`, `next`, `then`/`else` and choice-option targets that do not
+  exist;
+- characters, expressions, backgrounds, music, sounds and CGs that are
+  referenced by id but not defined;
+- missing or invalid asset files;
+- unknown node types, invalid actions, missing required properties and
+  wrongly typed properties.
+
+Output separates errors from warnings and names the file, node and
+property behind each diagnostic:
+
+```text
+TINE validate: /path/to/MyNovel
+
+Errors (1):
+  story.js — node "dialogue_1" property "next": References nonexistent node "nowhere"
+
+Warnings (1):
+  story.js — node "ghost": Node "ghost" is unreachable from start node "intro"
+
+Result: FAILED — 1 error(s), 1 warning(s).
+```
+
+Exit codes: `0` when there are no errors (warnings allowed), `2` when
+validation errors are found, and `1` for usage or I/O problems such as
+running outside a project. Warnings cover things like unknown
+properties, dead-end dialogues without `next`, unreachable nodes, and
+definitions the story never uses. `tine build` runs the same checks
+ahead of packaging and prints them as warnings without failing the
+build, so in-progress artwork does not block development.
+
 ## Checking the environment
 
 ```bash
@@ -526,7 +571,8 @@ node --test tests/js/tine-vn.test.js   # TINE VN Runtime narrative tests
 
 Tests cover CLI help/version, project creation (including overwrite
 protection and name validation), configuration validation, the asset
-staging step used by `run` and `build`, and the VN Runtime (dialogue,
+staging step used by `run` and `build`, `tine validate` (exit codes,
+syntax/reference/resource diagnostics), and the VN Runtime (dialogue,
 choices, conditions, staging, saves, and the bundled example). A full end-to-end Tauri build is
 available as an explicitly invoked test:
 

@@ -16,7 +16,7 @@ fn help_lists_all_commands() {
         String::from_utf8_lossy(&out.stderr)
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    for needle in ["new", "run", "build", "doctor"] {
+    for needle in ["new", "run", "build", "doctor", "validate"] {
         assert!(
             stdout.contains(needle),
             "help output missing '{needle}':\n{stdout}"

@@ -36,6 +36,17 @@ pub enum Commands {
         #[arg(value_name = "PATH")]
         path: Option<PathBuf>,
     },
+    /// Validate story.js/definitions.js without modifying the project.
+    ///
+    /// Prints errors and warnings separately. Exit codes: 0 when no
+    /// errors (warnings allowed), 2 when validation errors are found,
+    /// 1 for usage or I/O problems.
+    Validate {
+        /// Project directory. Defaults to the current directory or a parent
+        /// containing `tine.json`.
+        #[arg(value_name = "PATH")]
+        path: Option<PathBuf>,
+    },
     /// Check the local environment for Rust, Tauri and native dependencies.
     Doctor {
         /// Project directory to validate, if any. Defaults to project
