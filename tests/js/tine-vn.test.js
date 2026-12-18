@@ -1073,6 +1073,108 @@ test("media load failures are logged with the browser error code", async () => {
   await sleep(5);
 });
 
+test("music loads via fetch/blob when no audioFactory is given", async () => {
+  installDom();
+  const logs = [];
+  const origLog = console.log;
+  console.log = (...args) => logs.push(args.join(" "));
+  const instances = [];
+  const revoked = [];
+  class FakeAudio {
+    constructor(src) { this.src = src || ""; this.volume = 1; this.loop = false; this.played = false; instances.push(this); }
+    play() { this.played = true; return Promise.resolve(); }
+    pause() {}
+    addEventListener() {}
+  }
+  const origFetch = global.fetch;
+  const origAudio = global.Audio;
+  const origCreate = global.URL && global.URL.createObjectURL;
+  const origRevoke = global.URL && global.URL.revokeObjectURL;
+  global.fetch = async (src) => {
+    assert.equal(src, "assets/music/main.mp3");
+    return { ok: true, status: 200, blob: async () => ({ size: 4321, type: "audio/mpeg" }) };
+  };
+  global.Audio = FakeAudio;
+  global.URL.createObjectURL = () => "blob:mock-music";
+  global.URL.revokeObjectURL = (url) => revoked.push(url);
+
+  try {
+    TINE.start({
+      start: "music_on",
+      nodes: {
+        music_on: { type: "audio", action: "music", resource: "main_theme", loop: true, next: "line" },
+        line: { type: "dialogue", text: "oi", next: "stop_here" },
+        stop_here: { type: "dialogue", text: "para", music: null, next: "end" },
+        end: { type: "end" },
+      },
+    }, {
+      textSpeed: 0,
+      definitions: { music: { main_theme: "assets/music/main.mp3" } },
+    });
+
+    await sleep(30);
+    assert.equal(instances.length, 1, `logs: ${logs.join(" | ")} warnings: ${JSON.stringify(TINE.getWarnings())}`);
+    assert.equal(instances[0].src, "blob:mock-music");
+    assert.equal(instances[0].played, true);
+    assert.equal(instances[0].loop, true);
+    assert.ok(logs.some((l) => l.includes('Music fetched: "assets/music/main.mp3" (4321 bytes)')), logs.join(" | "));
+    assert.ok(logs.some((l) => l.includes('Music playing: "assets/music/main.mp3"')), logs.join(" | "));
+
+    TINE.next(); // line -> stop_here (music: null) revokes the blob URL
+    assert.deepEqual(revoked, ["blob:mock-music"]);
+  } finally {
+    console.log = origLog;
+    global.fetch = origFetch;
+    if (origAudio === undefined) delete global.Audio; else global.Audio = origAudio;
+    if (origCreate) global.URL.createObjectURL = origCreate;
+    if (origRevoke) global.URL.revokeObjectURL = origRevoke;
+  }
+});
+
+test("fetch failure falls back to direct playback with a logged warning", async () => {
+  installDom();
+  const errors = [];
+  const origError = console.error;
+  const origLog = console.log;
+  console.log = () => {};
+  console.error = (...args) => errors.push(args.join(" "));
+  const instances = [];
+  class FakeAudio {
+    constructor(src) { this.src = src || ""; this.volume = 1; this.loop = false; this.played = false; instances.push(this); }
+    play() { this.played = true; return Promise.resolve(); }
+    pause() {}
+    addEventListener() {}
+  }
+  const origFetch = global.fetch;
+  const origAudio = global.Audio;
+  global.fetch = async () => { throw new Error("NetworkError"); };
+  global.Audio = FakeAudio;
+
+  try {
+    TINE.start({
+      start: "music_on",
+      nodes: {
+        music_on: { type: "audio", action: "music", resource: "main_theme", next: "end" },
+        end: { type: "end" },
+      },
+    }, {
+      textSpeed: 0,
+      definitions: { music: { main_theme: "assets/music/main.mp3" } },
+    });
+    await sleep(30);
+    assert.equal(instances.length, 1);
+    assert.equal(instances[0].src, "assets/music/main.mp3", "fallback keeps the original path");
+    assert.equal(instances[0].played, true);
+    assert.ok(errors.some((l) => l.includes("fetch failed") && l.includes("falling back")), errors.join(" | "));
+    assert.ok(TINE.getWarnings().some((w) => w.message.includes("fetch failed")));
+  } finally {
+    console.error = origError;
+    console.log = origLog;
+    global.fetch = origFetch;
+    if (origAudio === undefined) delete global.Audio; else global.Audio = origAudio;
+  }
+});
+
 test("custom selectors are honored", () => {
   const reg = installDom(["#stage", "#bg", "#chars", "#box", "#who", "#line", "#opts", "#fin"]);
   TINE.start({

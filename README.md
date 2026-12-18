@@ -603,16 +603,22 @@ exist on disk. The build continues; create the file at that path or fix
 the registration. Runtime `TINE Warning:` lines in the browser console
 name the node behind unknown ids/expressions the same way.
 
-**Music does not play in the compiled app** — WebViews refuse audible
-autoplay before the first user interaction, so a music node reached
-without a click or keypress starts out blocked. The runtime logs every
-step (`[TINE] Music found: "..."`, `loaded`, `playing`, or the failure
-reason from `play()`) and automatically retries playback on the first
-click/keypress/touch. If the log shows `MEDIA_ERR_SRC_NOT_SUPPORTED`,
-the system WebView cannot decode that codec (on Linux, install the
-GStreamer plugins, e.g. `gstreamer1-plugins-good`/`-ugly`); if it shows
-a missing-file error, check the path registered in `definitions.js`
-against `dist/assets/...` after staging.
+**Music does not play in the compiled app** — two different causes show
+up in the runtime logs. (1) The desktop app's custom asset protocol
+(`tauri://localhost/...`) cannot stream media into WebKitGTK: the
+element fires `loadstart` then `error` with
+`MEDIA_ERR_SRC_NOT_SUPPORTED` and `play()` rejects with
+`NotSupportedError`, even though the same file plays over `file://` or
+in VLC. The runtime therefore loads music and sound effects with
+`fetch` and plays the resulting Blob URL (logs show `found` →
+`loading file` → `fetched` → `loaded` → `playing`); if the fetch fails
+it falls back to direct playback and says so. (2) WebViews refuse
+audible autoplay before the first user interaction (`NotAllowedError`
+from `play()`): the runtime logs the rejection and automatically retries
+on the first click/keypress/touch. A persistent
+`MEDIA_ERR_SRC_NOT_SUPPORTED` on the Blob URL instead points at a
+missing codec in the system WebView (on Linux, install the GStreamer
+plugins, e.g. `gstreamer1-plugins-good`/`-ugly`).
 
 **AppImage bundling fails with `failed to run linuxdeploy`** — on systems
 with very recent system libraries, the `strip` bundled inside the Tauri

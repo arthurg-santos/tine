@@ -392,6 +392,8 @@
   }
 
   function stopMusic() {
+    // Invalidate any in-flight blob load for the previous track.
+    state.musicToken = (state.musicToken || 0) + 1;
     if (state.music) {
       try { state.music.pause(); } catch (e) { /* ignore */ }
       if (state.pendingMusic && state.pendingMusic.audio === state.music) {
@@ -399,7 +401,62 @@
       }
       state.music = null;
     }
+    if (state.musicObjectUrl && global.URL && global.URL.revokeObjectURL) {
+      try { global.URL.revokeObjectURL(state.musicObjectUrl); } catch (e) { /* ignore */ }
+      state.musicObjectUrl = null;
+    }
     state.stage.music = null;
+  }
+
+  // Media elements fed directly from the desktop app's custom asset
+  // protocol (tauri://...) fail in WebKitGTK with MEDIA_ERR_SRC_NOT_SUPPORTED
+  // even though the same file loads fine over http(s) or file://. Fetching
+  // the bytes and playing a Blob URL sidesteps the streaming protocol and
+  // works everywhere; if fetch itself fails (e.g. plain file:// pages in
+  // some browsers) we fall back to direct playback. Results are cached
+  // per path. A custom audioFactory bypasses this entirely (embeddings
+  // and tests control loading themselves).
+  function loadPlayableSrc(src, label) {
+    if (
+      state.options.audioFactory ||
+      typeof global.fetch !== "function" ||
+      !global.URL ||
+      typeof global.URL.createObjectURL !== "function"
+    ) {
+      return Promise.resolve(src);
+    }
+    if (!state.audioUrlCache) state.audioUrlCache = new Map();
+    if (state.audioUrlCache.has(src)) return state.audioUrlCache.get(src);
+    if (global.console) {
+      console.log('[TINE] ' + label + ' loading file: "' + src + '" (fetch)');
+    }
+    var promise = global
+      .fetch(src)
+      .then(function (response) {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.blob();
+      })
+      .then(function (blob) {
+        if (global.console) {
+          console.log(
+            '[TINE] ' + label + ' fetched: "' + src + '" (' + blob.size + " bytes)"
+          );
+        }
+        return global.URL.createObjectURL(blob);
+      })
+      .catch(function (err) {
+        var detail = err && err.message ? err.message : String(err);
+        if (global.console) {
+          console.error(
+            '[TINE] ' + label + ' fetch failed for "' + src + '": ' + detail +
+              " — falling back to direct playback"
+          );
+        }
+        warn(label + ' fetch failed for "' + src + '": ' + detail + " (falling back to direct playback)");
+        return src;
+      });
+    state.audioUrlCache.set(src, promise);
+    return promise;
   }
 
   function applyMusic(spec) {
@@ -415,29 +472,47 @@
       return;
     }
     stopMusic();
-    var audio = createAudio(normalized.src);
-    if (!audio) {
-      if (global.console) console.error('[TINE] Music unavailable (no Audio support): "' + normalized.src + '"');
-      warn('Music "' + normalized.src + '" could not be created (no Audio support in this WebView)');
-      return;
-    }
-    audio.src = normalized.src;
-    audio.loop = normalized.loop !== undefined ? Boolean(normalized.loop) : true;
-    audio.volume = clampVolume(volume);
+    var token = state.musicToken;
+    var src = normalized.src;
+    var loop = normalized.loop !== undefined ? Boolean(normalized.loop) : true;
     if (global.console) {
       console.log(
-        '[TINE] Music found: "' + normalized.src +
-          '" (volume ' + audio.volume + ", loop " + audio.loop + ")"
+        '[TINE] Music found: "' + src +
+          '" (volume ' + clampVolume(volume) + ", loop " + loop + ")"
       );
     }
-    attachAudioLogs(audio, normalized.src, "Music");
-    state.music = audio;
-    tryPlay(audio, normalized.src, "Music");
-    state.stage.music = {
-      src: normalized.src,
-      volume: audio.volume,
-      loop: audio.loop,
+    var startWith = function (playableSrc) {
+      if (token !== state.musicToken) {
+        // Superseded by a newer track/stop while loading.
+        if (playableSrc !== src && global.URL && global.URL.revokeObjectURL) {
+          try { global.URL.revokeObjectURL(playableSrc); } catch (e) { /* ignore */ }
+        }
+        return;
+      }
+      var audio = createAudio(src);
+      if (!audio) {
+        if (global.console) console.error('[TINE] Music unavailable (no Audio support): "' + src + '"');
+        warn('Music "' + src + '" could not be created (no Audio support in this WebView)');
+        return;
+      }
+      audio.src = playableSrc;
+      audio.loop = loop;
+      audio.volume = clampVolume(volume);
+      if (playableSrc !== src) state.musicObjectUrl = playableSrc;
+      attachAudioLogs(audio, src, "Music");
+      state.music = audio;
+      tryPlay(audio, src, "Music");
+      state.stage.music = {
+        src: src,
+        volume: audio.volume,
+        loop: audio.loop,
+      };
     };
+    if (state.options.audioFactory) {
+      startWith(src);
+    } else {
+      loadPlayableSrc(src, "Music").then(startWith);
+    }
   }
 
   var MEDIA_ERROR_NAMES = {
@@ -535,21 +610,30 @@
     if (!normalized || typeof normalized.src !== "string" || !normalized.src) {
       throw new Error("TINE: sfx must be a src string or { src, volume }");
     }
-    var audio = createAudio(normalized.src);
-    if (!audio) {
-      if (global.console) console.error('[TINE] Sound effect unavailable (no Audio support): "' + normalized.src + '"');
-      warn('Sound effect "' + normalized.src + '" could not be created (no Audio support in this WebView)');
-      return;
-    }
-    audio.src = normalized.src;
-    audio.volume = clampVolume(
+    var src = normalized.src;
+    var volume = clampVolume(
       normalized.volume !== undefined ? normalized.volume : state.options.sfxVolume
     );
     if (global.console) {
-      console.log('[TINE] Sound effect found: "' + normalized.src + '" (volume ' + audio.volume + ")");
+      console.log('[TINE] Sound effect found: "' + src + '" (volume ' + volume + ")");
     }
-    attachAudioLogs(audio, normalized.src, "Sound effect");
-    tryPlay(audio, normalized.src, "Sound effect");
+    var playWith = function (playableSrc) {
+      var audio = createAudio(src);
+      if (!audio) {
+        if (global.console) console.error('[TINE] Sound effect unavailable (no Audio support): "' + src + '"');
+        warn('Sound effect "' + src + '" could not be created (no Audio support in this WebView)');
+        return;
+      }
+      audio.src = playableSrc;
+      audio.volume = volume;
+      attachAudioLogs(audio, src, "Sound effect");
+      tryPlay(audio, src, "Sound effect");
+    };
+    if (state.options.audioFactory) {
+      playWith(src);
+    } else {
+      loadPlayableSrc(src, "Sound effect").then(playWith);
+    }
   }
 
   function clampVolume(v) {
@@ -1352,6 +1436,9 @@
         ending: null,
         stage: { background: null, characters: [], music: null },
         music: null,
+        musicToken: 0,
+        musicObjectUrl: null,
+        audioUrlCache: new Map(),
         pendingMusic: null,
         audioUnlockBound: false,
         typing: { active: false, full: "", shown: 0, timer: null },
