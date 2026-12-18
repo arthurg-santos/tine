@@ -403,6 +403,23 @@ transition types and durations warn at runtime and are reported as
 errors by `tine validate`. The theme CSS hooks are
 `.tine-background.tine-fade-out` and `.tine-background-layer`.
 
+#### Character transitions
+
+`character` nodes with `action: "show"` or `"hide"` accept the same
+`transition` field (string or `{ type, duration }` in milliseconds) with
+character types: `instant`, `fade`, `slide-left`, `slide-right`,
+`slide-up`, `slide-down`. Slides enter from the named side and exit
+toward it (`slide-up` exits upward, `slide-down` downward); the sprite
+then settles exactly on its `position` slot, and the following node
+waits until the animation ends. Without `transition`, shows and hides
+stay instant, exactly as before. Expression changes never animate and
+never move the character, and sprites keep their DOM element across
+re-renders, so one character's animation never restarts another's.
+Invalid types warn at runtime (and are errors in `tine validate`, as are
+character-only types used outside `character` nodes);
+`prefers-reduced-motion` makes every character transition instant. The
+duration defaults to `options.transitionMs` (400).
+
 Conditions are parsed by the runtime, never evaluated as code. Syntax:
 identifiers, numbers, `'quoted'` or `"quoted"` strings, `true`, `false`,
 `null`, comparisons (`==`, `!=`, `>=`, `<=`, `>`, `<`), `&&`, `||`, `!`

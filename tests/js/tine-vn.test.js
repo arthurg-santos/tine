@@ -366,7 +366,8 @@ test("examples/test-novel plays through to both endings", async () => {
   // Good path: help Mika (affection 2), unlock the confession option.
   TINE.start(story, { textSpeed: 0, definitions });
   await sleep(550); // morning_scene fade (400ms) must finish first
-  TINE.next(); // morning -> daichi_arrives
+  TINE.next(); // morning -> daichi_show (slide-right 500ms) ...
+  await sleep(650); // ... which must finish before daichi_arrives renders
   TINE.next(); // -> first_choice
   choiceByText("Ajudar Mika com os livros").click();
   TINE.next(); // helped -> park (dissolve 600ms) ...
@@ -387,9 +388,11 @@ test("examples/test-novel plays through to both endings", async () => {
   // Bittersweet path: leave alone (affection 0), confession stays hidden.
   TINE.start(story, { textSpeed: 0, definitions });
   await sleep(550);
-  TINE.next();
-  TINE.next();
+  TINE.next(); // morning -> daichi_show slide
+  await sleep(650);
+  TINE.next(); // -> first_choice
   choiceByText("Sair sem dizer nada").click();
+  await sleep(550); // mika_sad_show fade (400ms)
   TINE.next(); // left_alone -> park (dissolve)
   await sleep(750);
   TINE.next(); // park -> second_choice
@@ -767,6 +770,183 @@ test("prefers-reduced-motion forces instant transitions", async () => {
     else global.matchMedia = previous;
   }
   await sleep(10);
+});
+
+test("slide-left show animates into position and blocks the next node", async () => {
+  const reg = installDom();
+  TINE.start({
+    start: "enter",
+    nodes: {
+      enter: {
+        type: "character", action: "show", character: "mika",
+        expression: "normal", position: "center-right",
+        transition: { type: "slide-left", duration: 40 }, next: "line",
+      },
+      line: { type: "dialogue", character: "mika", text: "cheguei", next: "end" },
+      end: { type: "end" },
+    },
+  }, {
+    textSpeed: 0,
+    definitions: {
+      characters: {
+        mika: {
+          name: "Mika", defaultExpression: "normal",
+          expressions: { normal: "assets/characters/mika-normal.png" },
+        },
+      },
+    },
+  });
+
+  // Mid-animation: dialogue not rendered yet, element entering from left.
+  assert.equal(TINE.current(), "enter");
+  assert.equal(reg.get("#tine-text").textContent, "");
+  const el = reg.get("#tine-characters").children[0];
+  assert.equal(el.className, "tine-character tine-character--center-right");
+  assert.equal(el.style.translate, "-240px 0px");
+
+  await sleep(90);
+  assert.equal(TINE.current(), "line");
+  assert.equal(reg.get("#tine-text").textContent, "cheguei");
+  assert.equal(reg.get("#tine-characters").children[0], el, "same element kept");
+  assert.equal(el.style.translate, "", "inline animation styles cleaned up");
+  assert.equal(el.className, "tine-character tine-character--center-right");
+});
+
+test("fade hide animates out before removing the character", async () => {
+  const reg = installDom();
+  TINE.start({
+    start: "on_stage",
+    nodes: {
+      on_stage: {
+        type: "dialogue", text: "oi",
+        characters: [{ id: "mika", sprite: "assets/characters/mika.png", position: "left" }],
+        next: "exit",
+      },
+      exit: {
+        type: "character", action: "hide", character: "mika",
+        transition: { type: "fade", duration: 40 }, next: "alone",
+      },
+      alone: { type: "dialogue", text: "sozinha", next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0 });
+
+  TINE.next(); // -> exit (fading out, still in the DOM)
+  assert.equal(TINE.current(), "exit");
+  assert.equal(reg.get("#tine-characters").children.length, 1);
+  assert.equal(reg.get("#tine-characters").children[0].style.opacity, "0");
+  assert.equal(reg.get("#tine-text").textContent, "oi");
+
+  await sleep(90);
+  assert.equal(TINE.current(), "alone");
+  assert.equal(reg.get("#tine-characters").children.length, 0);
+});
+
+test("expression swaps keep element, position and other characters untouched", () => {
+  const reg = installDom();
+  const defsFor = (id) => ({
+    name: id,
+    defaultExpression: "normal",
+    expressions: {
+      normal: `assets/characters/${id}-normal.png`,
+      happy: `assets/characters/${id}-happy.png`,
+    },
+  });
+  TINE.start({
+    start: "both",
+    nodes: {
+      both: {
+        type: "dialogue", text: "oi",
+        characters: [
+          { id: "mika", position: "left", expression: "normal" },
+          { id: "daichi", position: "far-right", expression: "normal" },
+        ],
+        next: "mika_happy",
+      },
+      mika_happy: {
+        type: "character", action: "expression", character: "mika",
+        expression: "happy", next: "after",
+      },
+      after: { type: "dialogue", text: "que bom", next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0, definitions: { characters: { mika: defsFor("mika"), daichi: defsFor("daichi") } } });
+
+  const mikaEl = reg.get("#tine-characters").children[0];
+  const daichiEl = reg.get("#tine-characters").children[1];
+  TINE.next(); // expression node is synchronous: no animation restart
+  assert.equal(TINE.current(), "after");
+  const kids = reg.get("#tine-characters").children;
+  assert.equal(kids[0], mikaEl);
+  assert.equal(kids[1], daichiEl);
+  assert.equal(mikaEl.src, "assets/characters/mika-happy.png");
+  assert.equal(mikaEl.className, "tine-character tine-character--left");
+  assert.equal(mikaEl.style.translate || "", "");
+});
+
+test("every character transition type animates and cleans up", async () => {
+  for (const type of ["fade", "slide-left", "slide-right", "slide-up", "slide-down", "instant"]) {
+    const reg = installDom();
+    TINE.start({
+      start: "enter",
+      nodes: {
+        enter: {
+          type: "character", action: "show", character: "mika",
+          transition: { type, duration: 5 }, next: "line",
+        },
+        line: { type: "dialogue", text: "oi", next: "end" },
+        end: { type: "end" },
+      },
+    }, { textSpeed: 0 });
+    await sleep(40);
+    assert.equal(TINE.current(), "line", `${type} should reach the dialogue`);
+    const el = reg.get("#tine-characters").children[0];
+    assert.equal(el.style.translate || "", "", `${type} translate cleaned`);
+    assert.equal(el.style.opacity || "", "", `${type} opacity cleaned`);
+  }
+});
+
+test("invalid character transitions warn and stay instant; reduced motion too", async () => {
+  const reg = installDom();
+  TINE.start({
+    start: "enter",
+    nodes: {
+      enter: {
+        type: "character", action: "show", character: "mika",
+        transition: { type: "spin", duration: 5000 }, next: "line",
+      },
+      line: { type: "dialogue", text: "oi", next: "end" },
+      end: { type: "end" },
+    },
+  }, { textSpeed: 0 });
+  assert.equal(TINE.current(), "line");
+  assert.ok(
+    TINE.getWarnings().some((w) => w.message.includes('Unknown character transition type "spin"')),
+    JSON.stringify(TINE.getWarnings()),
+  );
+
+  const previous = global.matchMedia;
+  global.matchMedia = (q) => ({ media: q, matches: q.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} });
+  try {
+    const reg2 = installDom();
+    TINE.start({
+      start: "enter",
+      nodes: {
+        enter: {
+          type: "character", action: "show", character: "mika",
+          transition: { type: "slide-left", duration: 5000 }, next: "line",
+        },
+        line: { type: "dialogue", text: "oi", next: "end" },
+        end: { type: "end" },
+      },
+    }, { textSpeed: 0 });
+    assert.equal(TINE.current(), "line", "reduced motion must not wait");
+    assert.equal(reg2.get("#tine-characters").children.length, 1);
+  } finally {
+    if (previous === undefined) delete global.matchMedia;
+    else global.matchMedia = previous;
+  }
+  await sleep(5);
 });
 
 test("custom selectors are honored", () => {

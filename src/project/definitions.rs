@@ -609,11 +609,48 @@ impl<'a> Validator<'a> {
         }
     }
 
-    fn check_transition(&mut self, obj: &BTreeMap<String, JsValue>, node: &str) {
+    fn check_transition(&mut self, obj: &BTreeMap<String, JsValue>, node: &str, node_type: &str) {
         let Some(spec) = obj.get("transition") else {
             return;
         };
-        let valid = ["none", "fade", "dissolve"];
+        // Scene vocabulary (none/fade/dissolve) plus character vocabulary
+        // (instant/fade/slide-*); the runtime routes each type to the
+        // subsystem it belongs to and warns on anything else.
+        let valid = [
+            "none",
+            "fade",
+            "dissolve",
+            "instant",
+            "slide-left",
+            "slide-right",
+            "slide-up",
+            "slide-down",
+        ];
+        let character_only = |t: &str| {
+            matches!(
+                t,
+                "instant" | "slide-left" | "slide-right" | "slide-up" | "slide-down"
+            )
+        };
+        let check_context = |validator: &mut Self, t: &str| {
+            if character_only(t) && node_type != "character" {
+                validator.warn_node(
+                    node,
+                    Some("transition"),
+                    format!(
+                        "Transition type \"{t}\" only applies to \"character\" show/hide nodes"
+                    ),
+                );
+            }
+            if t == "dissolve" && !obj.contains_key("background") {
+                validator.warn_node(
+                    node,
+                    Some("transition"),
+                    "Transition type \"dissolve\" needs a \"background\" change to have an effect"
+                        .to_string(),
+                );
+            }
+        };
         match spec {
             JsValue::Str(s) | JsValue::Bare(s) => {
                 if !valid.contains(&s.as_str()) {
@@ -622,12 +659,14 @@ impl<'a> Validator<'a> {
                         Some("transition"),
                         format!("Unknown transition type \"{s}\""),
                     );
+                } else {
+                    check_context(self, s);
                 }
             }
             JsValue::Object(inner) => {
                 if let Some(t) = inner.get("type") {
                     match t.as_str() {
-                        Some(s) if valid.contains(&s) => {}
+                        Some(s) if valid.contains(&s) => check_context(self, s),
                         Some(s) => self.err_node(
                             node,
                             Some("transition"),
@@ -796,7 +835,7 @@ impl<'a> Validator<'a> {
         for key in ["background", "music", "sfx", "cg"] {
             self.check_resource_field(&obj, key, node_id);
         }
-        self.check_transition(&obj, node_id);
+        self.check_transition(&obj, node_id, node_type);
         if let Some(set) = obj.get("set") {
             if set.as_object().is_none() {
                 self.err_node(
@@ -909,7 +948,7 @@ impl<'a> Validator<'a> {
                             for key in ["background", "music", "sfx", "cg"] {
                                 self.check_resource_field(&option_obj, key, node_id);
                             }
-                            self.check_transition(&option_obj, node_id);
+                            self.check_transition(&option_obj, node_id, "choice");
                             if let Some(set) = option_obj.get("set") {
                                 if set.as_object().is_none() {
                                     self.err_node(
@@ -1480,6 +1519,33 @@ mod tests {
             diags.iter().any(|d| d.severity == Severity::Error
                 && d.message.contains("Invalid transition duration")),
             "{diags:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn character_transitions_validate_in_context() {
+        let root = project_with(
+            "charttransitions",
+            r#"window.novelStory = { start: "a", nodes: {
+              a: { type: "character", action: "show", character: "sayori",
+                   transition: { type: "slide-left", duration: 500 }, next: "b" },
+              b: { type: "dialogue", character: "sayori", text: "oi",
+                   transition: "slide-up", next: "end" },
+              end: { type: "end" },
+            } };"#,
+        );
+        let diags = validate_project_detailed(&root);
+        assert!(
+            !diags
+                .iter()
+                .any(|d| d.severity == Severity::Error && d.message.contains("transition")),
+            "valid character transition must not error: {diags:?}"
+        );
+        assert!(
+            diags.iter().any(|d| d.severity == Severity::Warning
+                && d.message.contains("only applies to \"character\"")),
+            "slide on a dialogue node must warn: {diags:?}"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

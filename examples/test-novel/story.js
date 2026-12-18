@@ -31,6 +31,7 @@ window.novelStory = {
       character: "daichi",
       expression: "surprised",
       position: "far-right",
+      transition: { type: "slide-right", duration: 500 },
       next: "daichi_arrives",
     },
 
@@ -84,6 +85,7 @@ window.novelStory = {
       character: "mika",
       expression: "sad",
       position: "center",
+      transition: { type: "fade", duration: 400 },
       next: "left_alone",
     },
 

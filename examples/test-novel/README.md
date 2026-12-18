@@ -6,7 +6,9 @@ diferentes, dois cenários (sala de aula e parque), diálogos, escolhas,
 variáveis, condição de afinidade, uma CG, dois finais e
 salvamento/carregamento pelo slot 1. Todos os recursos são registrados
 uma única vez em `definitions.js` e referenciados por id em `story.js`
-(nós `scene`, `character`, `audio` e `cg`).
+(nós `scene`, `character`, `audio` e `cg`) — incluindo fade de cenário
+na abertura, dissolve para o parque, slide-right na entrada do Daichi e
+fade na entrada triste da Mika.
 
 ## Como jogar
 

@@ -511,12 +511,18 @@
   }
 
   // ---------------------------------------------------------- transitions
-  // Per-node `transition` (string or {type, duration}) or the start-level
-  // `options.transition` default. Types: "none" (instant swap), "fade"
-  // (darken, swap, reveal) and "dissolve" (crossfade old and new layers).
-  // Duration defaults to options.transitionMs. Invalid values warn and
-  // behave as "none"; prefers-reduced-motion forces "none" everywhere.
+  // Backgrounds: per-node `transition` (string or {type, duration}) or the
+  // start-level `options.transition` default. Types: "none" (instant
+  // swap), "fade" (darken, swap, reveal) and "dissolve" (crossfade).
+  // Characters (see below) use their own vocabulary on the same
+  // `transition` field: "instant", "fade", "slide-left", "slide-right",
+  // "slide-up", "slide-down". Duration defaults to options.transitionMs.
+  // Invalid values warn and behave as instant; prefers-reduced-motion
+  // forces instant everywhere.
   var TRANSITION_TYPES = ["none", "fade", "dissolve"];
+  var CHARACTER_TRANSITION_TYPES = [
+    "instant", "fade", "slide-left", "slide-right", "slide-up", "slide-down",
+  ];
 
   function reducedMotion() {
     return (
@@ -547,6 +553,9 @@
       return null;
     }
     if (TRANSITION_TYPES.indexOf(type) === -1) {
+      // Character-only types are not a scene transition; stay silent here
+      // and let the character animator handle (or warn about) them.
+      if (CHARACTER_TRANSITION_TYPES.indexOf(type) !== -1) return null;
       warn(
         'Unknown transition type "' + type + '" (expected "none", "fade" or "dissolve")'
       );
@@ -621,23 +630,156 @@
     }, 0);
   }
 
+  function charElementId(el) {
+    if (el.getAttribute) return el.getAttribute("data-character-id") || "";
+    if (el.attributes) return el.attributes["data-character-id"] || "";
+    return "";
+  }
+
+  // Reconcile the stage DOM with state.stage.characters: elements are
+  // keyed by character id, so expression swaps and unrelated re-renders
+  // reuse the same <img> (no animation restart for other characters).
+  // Returns a map of id -> element.
   function renderCharacters() {
     var container = elOf("characters");
-    if (!container) return;
-    clearChildren(container);
+    var byId = {};
+    if (!container) return byId;
     var d = doc();
-    if (!d) return;
+    if (!d) return byId;
+
+    var wanted = {};
+    state.stage.characters.forEach(function (character) {
+      if (character && character.id) wanted[character.id] = true;
+    });
+    var existing = container.children
+      ? Array.prototype.slice.call(container.children)
+      : [];
+    existing.forEach(function (el) {
+      var id = charElementId(el);
+      if (id && wanted[id] && !byId[id]) {
+        byId[id] = el;
+      } else {
+        try { container.removeChild(el); } catch (e) { /* already gone */ }
+      }
+    });
+
     state.stage.characters.forEach(function (character) {
       if (!character || typeof character !== "object") return;
-      var img = d.createElement("img");
+      var id = character.id || "";
+      var img = id ? byId[id] : null;
+      if (!img) {
+        img = d.createElement("img");
+        container.appendChild(img);
+        if (id) byId[id] = img;
+      }
       var position = character.position || "center";
       img.className = "tine-character tine-character--" + position;
       img.src = character.sprite || "";
       img.alt = character.name || character.id || "";
-      img.setAttribute("data-character-id", character.id || "");
+      img.setAttribute("data-character-id", id);
       img.setAttribute("data-expression", character.expression || "");
-      container.appendChild(img);
     });
+    return byId;
+  }
+
+  function findCharacterElement(id) {
+    var container = elOf("characters");
+    if (!container || !container.children) return null;
+    for (var i = 0; i < container.children.length; i++) {
+      if (charElementId(container.children[i]) === id) return container.children[i];
+    }
+    return null;
+  }
+
+  // ------------------------------------------------- character transitions
+  // Resolved only from the node's own `transition` field (absent keeps the
+  // historical instant behavior). Scene-only types ("none", "dissolve")
+  // are ignored here; they belong to background transitions.
+  function resolveCharacterTransition(owner) {
+    var spec = owner ? owner.transition : undefined;
+    if (spec === undefined || spec === null) return null;
+    var type;
+    var duration = state.options.transitionMs;
+    if (typeof spec === "string") {
+      type = spec;
+    } else if (typeof spec === "object") {
+      type = spec.type;
+      if (spec.duration !== undefined) {
+        var n = Number(spec.duration);
+        if (isNaN(n) || n < 0) {
+          warn('Invalid character transition duration "' + spec.duration + '" (using default)');
+        } else {
+          duration = n;
+        }
+      }
+    } else {
+      warn("Invalid character transition value (expected a string or {type, duration})");
+      return null;
+    }
+    if (type === "instant" || type === "none" || type === "dissolve") return null;
+    if (CHARACTER_TRANSITION_TYPES.indexOf(type) === -1) {
+      warn(
+        'Unknown character transition type "' + type +
+          '" (expected "instant", "fade", "slide-left", "slide-right", "slide-up" or "slide-down")'
+      );
+      return null;
+    }
+    if (duration <= 0 || reducedMotion()) return null;
+    return { type: type, duration: duration };
+  }
+
+  function clearCharacterAnimation(el) {
+    el.style.transitionProperty = "";
+    el.style.transitionDuration = "";
+    el.style.translate = "";
+    el.style.opacity = "";
+  }
+
+  function characterAnimState(type, phase) {
+    // phase "from" is the entering offset (or exiting end state for
+    // hides); slides travel 240px horizontally / 56px vertically.
+    switch (type) {
+      case "fade": return { opacity: phase === "from" ? "0" : "1" };
+      case "slide-left": return { translate: (phase === "from" ? "-240px" : "240px") + " 0px" };
+      case "slide-right": return { translate: (phase === "from" ? "240px" : "-240px") + " 0px" };
+      case "slide-up": return { translate: "0px " + (phase === "from" ? "56px" : "-56px") };
+      case "slide-down": return { translate: "0px " + (phase === "from" ? "-56px" : "56px") };
+      default: return {};
+    }
+  }
+
+  function animateCharacterIn(el, transition, done) {
+    var from = characterAnimState(transition.type, "from");
+    el.style.transitionProperty = "none";
+    el.style.transitionDuration = "0ms";
+    if (from.opacity !== undefined) el.style.opacity = from.opacity;
+    if (from.translate !== undefined) el.style.translate = from.translate;
+    global.setTimeout(function () {
+      el.style.transitionProperty = transition.type === "fade" ? "opacity" : "translate, opacity";
+      el.style.transitionDuration = transition.duration + "ms";
+      el.style.opacity = "1";
+      el.style.translate = "0px 0px";
+      global.setTimeout(function () {
+        clearCharacterAnimation(el);
+        done();
+      }, transition.duration);
+    }, 0);
+  }
+
+  function animateCharacterOut(el, transition, done) {
+    // Exit states: fade/slides out to the side they entered from;
+    // slide-up/down continue past the final position (up/down out).
+    var exitPhase =
+      transition.type === "slide-up" || transition.type === "slide-down" ? "to" : "from";
+    var to = characterAnimState(transition.type, exitPhase);
+    el.style.transitionProperty = transition.type === "fade" ? "opacity" : "translate, opacity";
+    el.style.transitionDuration = transition.duration + "ms";
+    if (to.opacity !== undefined) el.style.opacity = to.opacity;
+    if (to.translate !== undefined) el.style.translate = to.translate;
+    global.setTimeout(function () {
+      clearCharacterAnimation(el);
+      done();
+    }, transition.duration);
   }
 
   function renderSpeaker(name) {
@@ -691,18 +833,57 @@
     }
   }
 
-  function applyCharacterNode(node) {
+  // `after` runs once the stage change (and any transition animation)
+  // is complete; the caller resumes the story from there.
+  function applyCharacterNode(node, after) {
     var action = node.action || "show";
     var id = node.character || node.id || "";
     if (action === "hide") {
+      var transition = resolveCharacterTransition(node);
+      var leaving = [];
       if (!id) {
+        leaving = state.stage.characters.slice();
         state.stage.characters = [];
       } else {
         state.stage.characters = state.stage.characters.filter(function (c) {
           return c.id !== id;
         });
       }
+      if (!id) {
+        // Hide-all with a transition: animate every leaving element,
+        // then reconcile once they are done.
+        var allOut = [];
+        leaving.forEach(function (c) {
+          var el = findCharacterElement(c.id);
+          if (el && transition) allOut.push(el);
+        });
+        if (transition && allOut.length > 0) {
+          var pending = allOut.length;
+          allOut.forEach(function (el) {
+            animateCharacterOut(el, transition, function () {
+              pending -= 1;
+              if (pending === 0) {
+                renderCharacters();
+                after();
+              }
+            });
+          });
+          return;
+        }
+        renderCharacters();
+        after();
+        return;
+      }
+      var el = findCharacterElement(id);
+      if (transition && el) {
+        animateCharacterOut(el, transition, function () {
+          renderCharacters();
+          after();
+        });
+        return;
+      }
       renderCharacters();
+      after();
       return;
     }
     if (action === "show" || action === "expression") {
@@ -732,7 +913,16 @@
         }
         upsertCharacter(entry, node.position === undefined);
       }
-      renderCharacters();
+      var rendered = renderCharacters();
+      if (action === "show") {
+        var charTransition = resolveCharacterTransition(node);
+        var shownEl = id ? rendered[id] || findCharacterElement(id) : null;
+        if (charTransition && shownEl) {
+          animateCharacterIn(shownEl, charTransition, after);
+          return;
+        }
+      }
+      after();
       return;
     }
     throw new Error('TINE: unknown character action "' + action + '" at "' + state.currentId + '" (expected show, hide or expression)');
@@ -893,11 +1083,13 @@
           continue;
         }
         case "character": {
-          applyCharacterNode(node);
-          if (!node.next) throw new Error('TINE: "character" node "' + currentId + '" needs a "next" node');
-          currentId = node.next;
-          if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + currentId + "\")");
-          continue;
+          applyCharacterNode(node, function () {
+            if (!node.next) throw new Error('TINE: "character" node "' + currentId + '" needs a "next" node');
+            var target = node.next;
+            if (++autoSteps > MAX_AUTO_STEPS) throw new Error("TINE: too many automatic transitions (possible loop at \"" + target + "\")");
+            gotoStep(target, opts, autoSteps);
+          });
+          return;
         }
         case "audio": {
           applyAudioNode(node);
